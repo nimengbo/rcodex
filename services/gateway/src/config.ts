@@ -224,7 +224,7 @@ function readGatewayPackageVersion(): string {
     // 版本展示不能影响 Gateway 主链路；极端情况下退回当前源码版本。
   }
 
-  cachedPackageVersion = "2.2.4";
+  cachedPackageVersion = "2.2.7";
   return cachedPackageVersion;
 }
 
