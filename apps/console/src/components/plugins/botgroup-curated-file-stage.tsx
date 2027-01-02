@@ -104,7 +104,7 @@ export function BotGroupCuratedFileStage({
   const [retryNonce, setRetryNonce] = React.useState(0)
 
   const onDeliverableEnsuredRef = React.useRef(onDeliverableEnsured)
-  onDeliverableEnsuredRef.current = onDeliverableEnsured
+  React.useLayoutEffect(() => { onDeliverableEnsuredRef.current = onDeliverableEnsured })
 
   // 切换文件时重置内部视图状态
   React.useEffect(() => {

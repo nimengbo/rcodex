@@ -6,7 +6,6 @@ import test from "node:test";
 import { handleBotGroupRoute } from "./botgroup/botgroup-route.js";
 import { BotGroupService } from "./botgroup/botgroup-service.js";
 import { BotGroupStore } from "./botgroup/botgroup-store.js";
-import { MESSAGE_INDEX_FILE } from "./botgroup/botgroup-message-file-references.js";
 import type { TaskBotSessionManager } from "./taskbot-service.js";
 import { TaskBotStore } from "./taskbot-store.js";
 
@@ -200,7 +199,7 @@ test("handleBotGroupRoute 认证保护、/botgroups 与 /api/botgroups 路由兼
     const body = timelineResp?.body as Record<string, unknown>;
     assert.ok(Array.isArray(body.messages) && body.messages.length >= 2);
   } finally {
-    service.dispose();
+    await service.dispose();
     await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
   }
 });
@@ -451,7 +450,7 @@ test("handleBotGroupGitRoute 暴露 6 个只读 Git 端点并绑定隔离 worktr
       );
       assert.equal(forbiddenRes?.status, 403);
     } finally {
-      service.dispose();
+      await service.dispose();
     }
   } finally {
     await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
@@ -621,87 +620,118 @@ test("handleBotGroupRoute 定向拍板 replyToAskSeq 幂等短路与 POST /asks/
     );
     assert.equal(missingDismiss?.status, 404);
   } finally {
-    service.dispose();
+    await service.dispose();
     await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
   }
 });
 
-test("群消息重试按群和客户端 ID 幂等，重启后复用原消息和最新拍板状态", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-bg-resend-"));
+test("群消息幂等：慢路由并发合并、回执丢失、跨进程重放、旧端和真实失败重试", { timeout: 15000 }, async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-bg-dedupe-"));
   const taskBotStore = new TaskBotStore(dir);
+  const store = new BotGroupStore(dir);
   await taskBotStore.ensureRoot();
-  await taskBotStore.createBot({ id: "lead-1", name: "Lead", provider: "codex" });
-  await taskBotStore.createBot({ id: "dev-1", name: "Dev", provider: "claude-code" });
-  const sessions = createNoopSessionManager();
-  let starts = 0;
-  const original = sessions.startSession.bind(sessions);
-  sessions.startSession = async (...args) => {
-    starts++;
-    return original(...args);
-  };
-  let store = new BotGroupStore(dir);
   await store.ensureRoot();
-  let service = new BotGroupService({ store, taskBotStore, sessions });
-  const group = (name: string) => service.createGroup({
-    name,
-    members: [
-      { botId: "lead-1", role: "lead", handle: "lead" },
-      { botId: "dev-1", role: "dev", handle: "dev" },
-    ],
+  for (const id of ["lead","dev"]) await taskBotStore.createBot({ id, name: id, provider: "codex" });
+  const sessions = createNoopSessionManager();
+  let starts = 0, routes = 0;
+  const start = sessions.startSession.bind(sessions);
+  sessions.startSession = async input => { starts++; return start(input); };
+  let release!: () => void, entered!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const ready = new Promise<void>(resolve => { entered = resolve; });
+  const create = () => new BotGroupService({
+    store, taskBotStore, sessions,
+    providers: { list: () => [], get: id => ({ id, type: "openai-compatible", enabled: true,
+      baseUrl: "http://127.0.0.1:9999/v1", apiKey: "test" } as never) },
+    fetchImpl: async () => {
+      routes++; entered(); await gate;
+      return Response.json({ choices: [{ message: { content: JSON.stringify({
+        claims: [{ botId: "lead", note: "核对" }],
+      }) } }] });
+    },
   });
-  const post = (id: string, clientMessageId: unknown, content = "@lead 合并了吗") =>
-    handleBotGroupRoute({
-      method: "POST", pathname: "/botgroups/" + id + "/messages",
+  let service = create();
+  t.after(async () => {
+    release();
+    await service.waitForIdle();
+    await service.dispose();
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5 });
+  });
+  const group = await service.createGroup({ name: "发送幂等",
+    orchestration: { autonomousEnabled: false, autoRouteProviderConfigId: "fast", autoRouteModel: "mini" },
+    members: [{ botId: "lead", role: "lead", handle: "lead" }, { botId: "dev", role: "dev", handle: "dev" }] });
+  const received: unknown[] = [];
+  service.subscribe(group.id, event => {
+    if (event.type === "message") received.push(event.payload);
+  });
+  const post = async (clientMessageId: unknown, patch = {}) => {
+    const res = await handleBotGroupRoute({ method: "POST", pathname: "/api/botgroups/" + group.id + "/messages",
       searchParams: new URLSearchParams(), authorized: true,
-      readBody: async () => ({ content, clientMessageId }),
-    }, service);
-  try {
-    const a = await group("群 A");
-    const b = await group("群 B");
-    const key = "mob-abc-123";
-    const indexPath = path.join(store.groupDir(a.id), MESSAGE_INDEX_FILE);
-    const emptyIndex = await fs.readFile(indexPath);
-    for (const invalid of ["", " ", 3, "x".repeat(129)]) {
-      assert.equal((await post(a.id, invalid))?.status, 400);
-    }
-    const [first, retry] = await Promise.all([post(a.id, key), post(a.id, key)]);
-    assert.equal(first?.status, 201);
-    assert.equal(retry?.status, 201);
-    const body = first!.body as { userMessage: { seq: number; meta: { clientMessageId: string } } };
-    assert.equal(body.userMessage.meta.clientMessageId, key);
-    assert.deepEqual((retry!.body as typeof body).userMessage, body.userMessage);
-    await service.waitForIdle();
-    assert.equal(starts, 1);
-    assert.equal((await post(a.id, key, "另一条消息"))?.status, 409);
-    const timeline = await service.getTimeline(a.id);
-    assert.equal(timeline.messages.filter(m => m.senderType === "user").length, 1);
-    assert.equal(timeline.messages.find(m => m.seq === body.userMessage.seq)?.meta?.clientMessageId, key);
-    await service.appendAndBroadcastMessage(a.id, {
-      senderType: "bot", senderName: "Lead", senderBotId: "lead-1", kind: "chat",
-      content: "确认？", meta: { askUser: true, askUserQuestion: "确认？" },
-    });
-    await store.flush();
-    service.dispose();
-    // 模拟正文已写入而索引尚未刷盘的中断，重启时应同时恢复客户端 ID。
-    await fs.writeFile(indexPath, emptyIndex);
-    store = new BotGroupStore(dir);
-    await store.ensureRoot();
-    service = new BotGroupService({ store, taskBotStore, sessions });
-    const replay = await post(a.id, key);
-    assert.equal(replay?.status, 201);
-    assert.deepEqual((replay!.body as typeof body).userMessage, body.userMessage);
-    assert.equal((replay!.body as { pendingAskCount: number }).pendingAskCount, 1);
-    await service.waitForIdle();
-    assert.equal(starts, 1);
-    assert.equal((await post(b.id, key))?.status, 201);
-    await service.waitForIdle();
-    assert.equal(starts, 2);
-    assert.equal((await post(b.id, "new-id"))?.status, 201);
-    await service.waitForIdle();
-    assert.equal(starts, 3);
-  } finally {
-    service.dispose();
-    await store.flush();
-    await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 });
+      readBody: async () => ({ content: "检查新功能", clientMessageId, ...patch }) }, service);
+    return { status: res?.status, body: res?.body as { error?: string; deduped?: boolean;
+      userMessage: { id: string; meta: { clientMessageId?: string } } } };
+  };
+  for (const invalid of [null, 42, "abc", "a".repeat(129), "bad value"]) {
+    const response = await post(invalid);
+    assert.equal(response.status, 400);
+    assert.equal(response.body.error, "botgroup_invalid_client_message_id");
   }
+  const id = "msg-1.a:b_c";
+  const first = post(id);
+  await ready;
+  const retry = post(id);
+  const conflict = await post(id, {content: "不同内容"});
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.body.error, "botgroup_client_message_id_conflict");
+  release();
+  const [a,b] = await Promise.all([first,retry]);
+  assert.equal(a.status,201);
+  assert.deepEqual(a,b);
+  assert.equal(a.body.userMessage.meta.clientMessageId,id);
+  await service.waitForIdle();
+  assert.ok(received.some(m => (m as typeof a.body.userMessage).meta?.clientMessageId === id));
+  const replay = async () => {
+    const res = await post(id);
+    assert.equal(res.status,200);
+    assert.equal(res.body.deduped,true);
+    assert.equal(res.body.userMessage.id,a.body.userMessage.id);
+    assert.equal(routes,1);
+    assert.equal(starts,1);
+  };
+  await replay();
+  await service.dispose();
+  service = create();
+  await replay();
+  for (const patch of [{mentions:["dev"]},{deliveryMode:"queue"},{attachments:[{id:"a"}]},{replyToSeq:1},{interrupt:true}])
+    assert.equal((await post(id,patch)).status,409);
+  const timeline = await service.getTimeline(group.id);
+  assert.deepEqual(timeline.messages.filter(m => m.senderType === "user").map(m => m.meta?.clientMessageId), [id]);
+  for (const [key, patch] of [["different-id",{}],[id,{senderName:"另一位"}],[undefined,{}]] as const) {
+    const next = await post(key,patch);
+    assert.equal(next.status,201);
+    assert.notEqual(next.body.userMessage.id,a.body.userMessage.id);
+    await service.waitForIdle();
+  }
+  assert.equal((await post("failed-id",{content:""})).status,400);
+  assert.equal((await post("failed-id")).status,201);
+  await service.waitForIdle();
+  assert.equal(starts,5);
+
+  // 模拟原始消息已写入、后续步骤抛错。即使超过最近一页也不可重投。
+  const append = store.appendMessage.bind(store);
+  store.appendMessage = async (...args) => {
+    const msg = await append(...args);
+    if (msg.meta?.clientMessageId === "lost-receipt") throw new Error("after append");
+    return msg;
+  };
+  assert.equal((await post("lost-receipt")).status, 500);
+  store.appendMessage = append;
+  for (let i=0; i<51; i++) {
+    await append(group.id, { senderType: "system", senderName: "群聊调度", kind: "stage_event", content: String(i) });
+  }
+  const replayed = await post("lost-receipt");
+  assert.equal(replayed.status, 200);
+  assert.equal(replayed.body.deduped, true);
+  assert.equal(replayed.body.userMessage.meta.clientMessageId, "lost-receipt");
+  assert.equal(starts, 5);
 });

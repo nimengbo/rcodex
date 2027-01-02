@@ -25,9 +25,10 @@ function SheetPortal({ ...props }: SheetPrimitive.Portal.Props) {
 
 function SheetOverlay({
   className,
-  disableBlur: _disableBlur = true,
+  disableBlur,
   ...props
 }: SheetPrimitive.Backdrop.Props & { disableBlur?: boolean }) {
+  void disableBlur
   return (
     <SheetPrimitive.Backdrop
       data-slot="sheet-overlay"

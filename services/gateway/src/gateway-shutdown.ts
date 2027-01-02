@@ -12,16 +12,21 @@ export interface GatewayShutdownTaskOptions {
   stopBackgroundWorkers: () => void;
   stopChannelPlugins: () => Promise<void>;
   flushSessions: () => Promise<void>;
+  closePersistence?: () => Promise<void>;
 }
 
 export function createGatewayShutdownTask(
   options: GatewayShutdownTaskOptions,
 ): () => Promise<void> {
   return async () => {
-    await options.stopRelay();
-    options.stopBackgroundWorkers();
-    await options.stopChannelPlugins();
-    await options.flushSessions();
+    try {
+      await options.stopRelay();
+      options.stopBackgroundWorkers();
+      await options.stopChannelPlugins();
+      await options.flushSessions();
+    } finally {
+      await options.closePersistence?.();
+    }
   };
 }
 

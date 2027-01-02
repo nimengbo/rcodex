@@ -66,7 +66,14 @@ class BotGroupConversation {
           );
   }
 
-  List<BotGroupMessageModel> messages = const [];
+  List<BotGroupMessageModel> _messages = const [];
+  List<BotGroupMessageModel> get messages => _messages;
+  void Function(List<BotGroupMessageModel>)? onMessages;
+  set messages(List<BotGroupMessageModel> value) {
+    _messages = value;
+    onMessages?.call(value);
+  }
+
   int latestSeq = 0;
   int? focusedPendingAskSeq;
   void append(BotGroupMessageModel? persisted) {

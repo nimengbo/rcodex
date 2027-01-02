@@ -270,7 +270,7 @@ void main() {
       await tester.pump();
       await tester.enterText(find.byType(TextField), 'hello');
       await tester.pump(const Duration(milliseconds: 250));
-      await tester.tap(find.byIcon(Icons.tune));
+      await tester.tap(find.byIcon(Icons.tune_rounded));
       await tester.pumpAndSettle();
       expect(find.textContaining(en ? 'Other' : '其他'), findsOneWidget);
       expect(find.textContaining(en ? 'Images' : '图片'), findsNothing);

@@ -1,3 +1,4 @@
+import { internalTree } from "./test-support/distribution.test.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import {
@@ -75,6 +76,7 @@ async function runSourcedGatewayService(
   }
 }
 
+if (internalTree) {
 test("Gateway 运维脚本不再读取或传递外部 Codex 命令", async () => {
   const source = await readFile(gatewayServicePath, "utf8");
 
@@ -392,3 +394,10 @@ test("Gateway 异常恢复再次启动失败时仍会释放重启锁", async () 
     await rm(tempRoot, { recursive: true, force: true });
   }
 });
+} else {
+  test("公开快照隔离内网运维入口与 Relay", async () => {
+    for (const file of [gatewayServicePath, path.join(repositoryRoot, "services/relay")]) {
+      await assert.rejects(stat(file), { code: "ENOENT" });
+    }
+  });
+}

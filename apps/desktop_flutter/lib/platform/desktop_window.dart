@@ -63,7 +63,7 @@ final class DesktopWindow extends ChangeNotifier with WindowListener {
   bool _foreground = true;
   bool _disposed = false;
   ThemeMode _theme = ThemeMode.system;
-  DesktopAccent _accent = DesktopAccent.vermilion;
+  DesktopAccent _accent = DesktopAccent.graphite;
   Color? _customColor;
   bool _soundEnabled = true;
   String _localeCode = 'zh';
@@ -185,7 +185,7 @@ final class DesktopWindow extends ChangeNotifier with WindowListener {
       );
       _accent = DesktopAccent.values.firstWhere(
         (value) => value.name == json['accent'],
-        orElse: () => DesktopAccent.vermilion,
+        orElse: () => DesktopAccent.graphite,
       );
       final customHex = json['customColor'];
       if (customHex is int) {

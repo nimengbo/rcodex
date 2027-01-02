@@ -18,7 +18,7 @@ import type { TaskBotSessionManager } from "./taskbot-service.js";
 import type { BotGroupTodoFile } from "./botgroup/botgroup-types.js";
 
 async function setup(t: TestContext, enforced = false) {
-  const root = await fs.mkdtemp(path.resolve(".todo-fixture-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-todo-fixture-"));
   let now = new Date(2026, 3, 1, 12);
   const store = new BotGroupStore(root),
     taskBotStore = new TaskBotStore(root);
@@ -77,7 +77,7 @@ async function setup(t: TestContext, enforced = false) {
   });
   t.after(async () => {
     await service.waitForIdle();
-    service.dispose();
+    await service.dispose();
     await fs.rm(root, { recursive: true, force: true, maxRetries: 3 });
   });
   const g = await store.createGroup({

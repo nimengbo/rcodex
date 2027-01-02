@@ -716,7 +716,7 @@ const SEGMENT_STATE_PRIORITY: Record<TaskBoardProgressSegmentState, number> = {
 /** 提取卡片参与角色用的 2–4 字紧凑简称（保留自定义人名，避免误伤昵称）。 */
 function formatCompactRoleLabel(roleLabel?: string, name?: string): string {
   const roleTrimmed = roleLabel?.trim()
-  if (roleTrimmed && roleTrimmed.length <= 4 && !/[·\-]/.test(roleTrimmed)) {
+  if (roleTrimmed && roleTrimmed.length <= 4 && !/[·-]/.test(roleTrimmed)) {
     return roleTrimmed
   }
   const source = roleTrimmed || name?.trim() || ""
@@ -831,7 +831,10 @@ export function summarizeTaskParticipants(
     }
   }
 
-  return Array.from(map.values()).map(({ summaryPriority: _ignored, ...item }) => item)
+  return Array.from(map.values()).map(({ summaryPriority: _ignored, ...item }) => {
+    void _ignored
+    return item
+  })
 }
 
 function mapStepToSegmentState(

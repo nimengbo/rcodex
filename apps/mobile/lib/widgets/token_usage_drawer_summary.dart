@@ -1,3 +1,4 @@
+import '../theme/app_radius_tokens.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -39,21 +40,14 @@ class TokenUsageDrawerSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
-    final dark =
-        ThemeData.estimateBrightnessForColor(tokens.pageBackground) ==
-        Brightness.dark;
-    final radius = BorderRadius.circular(15);
+    final dark = tokens.night;
+    final radius = context.appRadiusTokens.lgRadius;
     final pending = data == null && loading;
     final large = MediaQuery.textScalerOf(context).scale(14) >= 14 * 1.3;
     final showZoneB = showLeaderboardEntry && onLeaderboardTap != null;
     final visibleRank = (leaderboardRank != null && leaderboardRank! > 0)
         ? leaderboardRank
         : null;
-    final cardColor = !dark
-        ? tokens.surface
-        : tokens.surfaceRaised != tokens.surface
-        ? tokens.surfaceRaised
-        : Color.lerp(tokens.surface, tokens.textPrimary, .04)!;
     final zoneASemanticsLabel = pending
         ? context.tr('今日用量')
         : data == null
@@ -61,12 +55,20 @@ class TokenUsageDrawerSummary extends StatelessWidget {
         : '${context.tr('今日用量')}，${context.tr('查看个人统计')}';
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: cardColor,
+        color: tokens.surface,
         borderRadius: radius,
-        border: Border.all(
-          width: .8,
-          color: tokens.border.withValues(alpha: dark ? .55 : .72),
-        ),
+        border: dark
+            ? Border.all(width: .5, color: Colors.white.withValues(alpha: .06))
+            : null,
+        boxShadow: dark
+            ? null
+            : [
+                BoxShadow(
+                  color: tokens.shadow.withValues(alpha: .045),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
       ),
       child: Material(
         color: Colors.transparent,
@@ -104,14 +106,13 @@ class TokenUsageDrawerSummary extends StatelessWidget {
                   height: 0.5,
                   child: ColoredBox(
                     key: const ValueKey('drawer-summary-zone-divider'),
-                    color: tokens.border.withValues(alpha: dark ? 0.55 : 0.72),
+                    color: tokens.border.withValues(alpha: dark ? .35 : .55),
                   ),
                 ),
               ),
               _LeaderboardEntryZone(
                 rank: visibleRank,
                 dark: dark,
-                cardColor: cardColor,
                 onTap: onLeaderboardTap!,
               ),
             ],
@@ -471,13 +472,11 @@ class _LeaderboardEntryZone extends StatelessWidget {
   const _LeaderboardEntryZone({
     required this.rank,
     required this.dark,
-    required this.cardColor,
     required this.onTap,
   });
 
   final int? rank;
   final bool dark;
-  final Color cardColor;
   final VoidCallback onTap;
 
   @override
@@ -558,7 +557,6 @@ class _LeaderboardEntryZone extends StatelessWidget {
                                 rank: rank!,
                                 compact: compactPill,
                                 dark: dark,
-                                cardColor: cardColor,
                               ),
                             )
                           : const SizedBox.shrink(
@@ -587,13 +585,11 @@ class _LeaderboardRankPill extends StatelessWidget {
     required this.rank,
     required this.compact,
     required this.dark,
-    required this.cardColor,
   });
 
   final int rank;
   final bool compact;
   final bool dark;
-  final Color cardColor;
 
   @override
   Widget build(BuildContext context) {
@@ -604,14 +600,14 @@ class _LeaderboardRankPill extends StatelessWidget {
             dark
                 ? Color.alphaBlend(
                     tokens.warning.withValues(alpha: 0.16),
-                    cardColor,
+                    tokens.surface,
                   )
                 : tokens.warning.withValues(alpha: 0.12),
             tokens.warning,
           )
         : (
             dark
-                ? Color.lerp(cardColor, tokens.brandAccentText, 0.13)!
+                ? Color.lerp(tokens.surface, tokens.brandAccentText, 0.13)!
                 : tokens.brandAccentSoft,
             dark ? tokens.textPrimary : tokens.brandAccentText,
           );
@@ -632,7 +628,7 @@ class _LeaderboardRankPill extends StatelessWidget {
         fit: BoxFit.scaleDown,
         child: compact
             ? Text(
-                '#$rank',
+                context.tr('#$rank'),
                 maxLines: 1,
                 softWrap: false,
                 style: baseStyle.copyWith(fontWeight: FontWeight.w700),

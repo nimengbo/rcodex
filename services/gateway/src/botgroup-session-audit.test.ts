@@ -82,7 +82,7 @@ test("BotGroupStore.recordMemberSessionHistory 去重合并与 200 条上限裁�
     // 最老的 sess-1 ~ sess-5 已被裁剪
     assert.equal(history.some((item) => item.sessionId === "sess-1"), false);
   } finally {
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -391,11 +391,11 @@ test("群会话集合与事件审计接口：防越权 404、审计摘要统计�
       await store.recordMemberSessionHistory(groupA.id, {sessionId:sid,botId:"lead-1",provider:"codex",turnCount:1,updatedAt:now});
     }
     assert.equal(await service.deleteGroup(groupA.id), true);
-    const remaining = JSON.parse(await fs.readFile(path.join(dataDir,"sessions.json"),"utf8")) as RemoteSession[];
+    const remaining = disk.loadSessions() as RemoteSession[];
     assert.deepEqual(remaining.map(row=>row.id).sort(), ["ordinary","sess-b-other"]);
   } finally {
-    service.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await service.dispose();
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -535,8 +535,8 @@ test("mergeTurnMetrics 按首请求输入量加权累计并透出至会话列表
     assert.equal(detail.auditSummary.firstRequestCachedTokens, 0);
     assert.equal(detail.auditSummary.firstRequestCacheHitRate, 0);
   } finally {
-    service.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await service.dispose();
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -766,8 +766,8 @@ test("过程播报（bot_progress）：工具调用间隙实时上屏、不触�
     assert.equal(sessionsList.sessions[0]?.sessionId, "sess-ops-progress-1");
   } finally {
     unsubscribe();
-    service.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await service.dispose();
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -979,7 +979,7 @@ test("群会话缓存命中率与逐轮趋势：支持 delta/cumulative 去重�
     assert.equal(detailNoInput.auditSummary.cacheHitRate, undefined);
     assert.equal(detailNoInput.auditSummary.turnCacheTrend, undefined);
   } finally {
-    service.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await service.dispose();
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });

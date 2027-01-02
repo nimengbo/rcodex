@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_text.dart';
 import '../../models/botgroup.dart';
 import '../../models/taskbot.dart';
-import '../../theme/app_layout_tokens.dart';
+import '../../theme/app_contrast.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_theme_tokens.dart';
 import '../motion/agent_avatar_badge.dart';
@@ -179,13 +179,15 @@ class BotGroupDrawerTile extends StatelessWidget {
         group.stats.activeWorkerCount > 0 ||
         (group.scheduleSummary?.runningCount ?? 0) > 0;
     final rail = SessionRailStyle.of(context);
-    final warningSurface = Color.alphaBlend(tokens.warningSoft, tokens.surface);
-    final cutoutColor = selected
-        ? tokens.paper
-        : needsAttention
-        ? warningSurface
-        : rail?.background ?? tokens.pageBackground;
-    final badgeBackground = warningSurface;
+    final railBg = rail?.background ?? tokens.drawerEnd;
+    final cutoutColor = selected ? tokens.paper : railBg;
+    final tile = tokens.drawerTile(selected, Colors.transparent);
+    final badgeBackground = Color.alphaBlend(tokens.warningSoft, railBg);
+    final badgeInk = readable(
+      tokens.warningText,
+      tokens.textPrimary,
+      badgeBackground,
+    );
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 3),
@@ -194,18 +196,13 @@ class BotGroupDrawerTile extends StatelessWidget {
         child: AnimatedContainer(
           duration: AppMotion.resolve(context, AppMotion.standard),
           curve: AppMotion.stateCurve,
-          decoration: tokens
-              .drawerTile(
-                selected,
-                needsAttention ? warningSurface : Colors.transparent,
-              )
-              .copyWith(borderRadius: AppLayoutTokens.panelRadius),
+          decoration: tile,
           child: Material(
             key: ValueKey('drawer-botgroup-tile-${group.id}'),
             color: Colors.transparent,
-            borderRadius: AppLayoutTokens.panelRadius,
+            borderRadius: tokens.drawerTileRadius,
             child: InkWell(
-              borderRadius: AppLayoutTokens.panelRadius,
+              borderRadius: tokens.drawerTileRadius,
               onTap: onOpen,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48),
@@ -269,7 +266,7 @@ class BotGroupDrawerTile extends StatelessWidget {
                                           .textTheme
                                           .labelSmall
                                           ?.copyWith(
-                                            color: tokens.warningText,
+                                            color: badgeInk,
                                             fontSize: 10,
                                             height: 1.1,
                                             fontWeight: FontWeight.w700,
@@ -296,7 +293,7 @@ class BotGroupDrawerTile extends StatelessWidget {
                                           .textTheme
                                           .labelSmall
                                           ?.copyWith(
-                                            color: tokens.warningText,
+                                            color: badgeInk,
                                             fontSize: 10,
                                             height: 1.1,
                                             fontWeight: FontWeight.w700,
@@ -323,7 +320,7 @@ class BotGroupDrawerTile extends StatelessWidget {
                                           .textTheme
                                           .labelSmall
                                           ?.copyWith(
-                                            color: tokens.warningText,
+                                            color: badgeInk,
                                             fontSize: 10,
                                             height: 1.1,
                                             fontWeight: FontWeight.w700,
@@ -376,7 +373,11 @@ class BotGroupDrawerTile extends StatelessWidget {
                                           fontSize: 12.2,
                                           height: 1.28,
                                           color: sub.attention
-                                              ? tokens.warningText
+                                              ? readable(
+                                                  tokens.warningText,
+                                                  tokens.textPrimary,
+                                                  cutoutColor,
+                                                )
                                               : sub.highlight
                                               ? tokens.textSecondary
                                               : tokens.textMuted,

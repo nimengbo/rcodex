@@ -189,6 +189,11 @@ export interface SettleInterruptedTasksResult {
 
 export const MAX_SETTLE_INTERRUPTED_BATCH = 50;
 
+export function unfinishedWaveBots(t: PersistedTaskRecord) {
+  return [...new Set(Object.values(t.waves).filter(w => w.synthesisState !== "settled")
+    .flatMap(w => w.participantBotIds.filter(id => !Object.hasOwn(w.branchResults, id))))];
+}
+
 export function summarizeTask(t: PersistedTaskRecord) {
   const {taskId, rootSeq, origin} = t.identity;
   const waves = Object.values(t.waves);
@@ -1064,7 +1069,7 @@ export class BotGroupTaskLedger {
   recoverWithSummary(activePendingAskSeqs?: ReadonlySet<number>, resumeApproved=false) {
     return this.write(f => {
       const pending: BotGroupTaskId[] = [];
-      const interrupted: ReturnType<typeof summarizeTask>[] = [];
+      const interrupted: (ReturnType<typeof summarizeTask> & { unfinishedBotIds: string[] })[] = [];
       for (const t of Object.values(f.tasks)) {
         let mutated = !!t.handoffReceipts?.some(r=>r.state==="accepted");
         closeReceipts(t,"interrupted");
@@ -1114,7 +1119,7 @@ export class BotGroupTaskLedger {
           t.revision++;
           t.updatedAt = now();
         }
-        if (t.status === "interrupted_by_restart" && !t.recoveryNotifiedAt) interrupted.push(summarizeTask(t));
+        if (t.status === "interrupted_by_restart" && !t.recoveryNotifiedAt) interrupted.push({ ...summarizeTask(t), unfinishedBotIds: unfinishedWaveBots(t) });
       }
       return {pendingCallbacks:pending, interrupted};
     },true);

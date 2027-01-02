@@ -87,6 +87,7 @@ test("办公对话与协作群消息流默认瞬时贴底、含 loading 守卫�
 
   assert.ok(groupSrc.includes("useOfficeChatScroll"))
   assert.ok(groupSrc.includes("loading: timelineLoading"))
-  assert.ok(groupSrc.includes("ref={groupScroll.contentRef}"))
+  assert.match(groupSrc, /const \{[^}]*\bcontentRef\b[^}]*\} = useOfficeChatScroll\(/)
+  assert.ok(groupSrc.includes("ref={contentRef}"))
   assert.ok(groupSrc.includes("回到底部"))
 })

@@ -16,6 +16,8 @@ class BotGroupPendingUserMessageCard extends StatefulWidget {
     this.uploadingAttachments = false,
     this.hasLiveActivities = false,
     this.failed = false,
+    this.confirming = false,
+    this.unconfirmed = false,
     this.errorMessage,
     this.onRetry,
     this.onEditToDraft,
@@ -34,6 +36,7 @@ class BotGroupPendingUserMessageCard extends StatefulWidget {
   final bool uploadingAttachments;
   final bool hasLiveActivities;
   final bool failed;
+  final bool confirming, unconfirmed;
   final String? errorMessage;
   final VoidCallback? onRetry;
   final VoidCallback? onEditToDraft;
@@ -52,7 +55,7 @@ class _BotGroupPendingUserMessageCardState
   bool _showDelayedTextSending = false;
 
   bool get _needsDelayedTextSending =>
-      !widget.failed &&
+      !widget.failed && !widget.confirming && !widget.unconfirmed &&
       !widget.uploadingAttachments &&
       !widget.hasLiveActivities;
 
@@ -221,7 +224,20 @@ class _BotGroupPendingUserMessageCardState
               ],
             ),
           ],
-          if (!widget.failed)
+          if (widget.confirming || widget.unconfirmed)
+            TextButton(
+              onPressed: widget.unconfirmed ? widget.onRetry : null,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(44,44),
+                foregroundColor: tokens.primary,
+                disabledForegroundColor: tokens.textSecondary,
+              ),
+              child: Text(
+                widget.confirming ? context.tr('发送结果确认中…') : context.tr('暂未确认送达，点此重试'),
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+              ),
+            )
+          else if (!widget.failed)
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 140),
               child: showSendingStatus

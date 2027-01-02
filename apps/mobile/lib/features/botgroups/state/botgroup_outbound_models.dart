@@ -16,6 +16,8 @@ final class PendingAskReplyTarget {
   final String? question;
 }
 
+enum OutboundStatus { sending, confirming, unconfirmed, failed }
+
 final class PendingOutboundMessage {
   const PendingOutboundMessage({
     required this.localId,
@@ -28,7 +30,7 @@ final class PendingOutboundMessage {
     this.replyTarget,
     this.quote,
     this.uploadingAttachments = false,
-    this.failed = false,
+    this.status = OutboundStatus.sending,
     this.errorMessage,
   });
 
@@ -42,13 +44,17 @@ final class PendingOutboundMessage {
   final PendingAskReplyTarget? replyTarget;
   final MessageQuoteRef? quote;
   final bool uploadingAttachments;
-  final bool failed;
+  // 本地气泡和请求共用一个不可变标识，重试与附件上传更新均保留它。
+  String get clientMessageId => localId;
+  final OutboundStatus status;
+  bool get failed => status == OutboundStatus.failed;
+  bool get canRetry => failed || status == OutboundStatus.unconfirmed;
   final String? errorMessage;
 
   PendingOutboundMessage copyWith({
     List<SessionAttachmentModel>? uploadedAttachments,
     bool? uploadingAttachments,
-    bool? failed,
+    OutboundStatus? status,
     String? errorMessage,
     bool clearError = false,
   }) {
@@ -63,7 +69,7 @@ final class PendingOutboundMessage {
       replyTarget: replyTarget,
       quote: quote,
       uploadingAttachments: uploadingAttachments ?? this.uploadingAttachments,
-      failed: failed ?? this.failed,
+      status: status ?? this.status,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }

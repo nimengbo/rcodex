@@ -490,11 +490,11 @@ class BotGroupMessageModel {
     this.sourceMessageSeqs,
     this.handoffTerminal,
     this.dispatchedFrom,
+    this.clientMessageId,
     this.metaBotId,
     this.interrupted = false,
     this.forcedInterrupt = false,
     this.metaAction,
-    this.clientMessageId,
     this.liveTurnId,
     this.imageSessionId,
     this.synthesis = false,
@@ -623,11 +623,11 @@ class BotGroupMessageModel {
       sourceMessageSeqs: sourceMessageSeqs,
       handoffTerminal: handoffTerminal,
       dispatchedFrom: dispatchedFrom,
+      clientMessageId: clientMessageId,
       metaBotId: metaBotId,
       interrupted: interrupted,
       forcedInterrupt: forcedInterrupt,
       metaAction: metaAction,
-      clientMessageId: clientMessageId,
       liveTurnId: liveTurnId,
       imageSessionId: imageSessionId,
       synthesis: synthesis,
@@ -659,7 +659,7 @@ class BotGroupMessageModel {
     final botId = meta?['botId']?.toString().trim();
     final rawEffort = json['senderReasoningEffort']?.toString().trim();
     return BotGroupMessageModel(
-      clientMessageId: _trimOrNull(meta?['clientMessageId']),
+      clientMessageId: switch (meta?['clientMessageId']) { String id => id, _ => null },
       liveTurnId: _trimOrNull(meta?['liveTurnId']),
       quote: MessageQuoteRef.tryFromJson(meta?['quote'] ?? json['quote']),
       gitChanges: BotGroupGitChangesMeta.tryFromJson(

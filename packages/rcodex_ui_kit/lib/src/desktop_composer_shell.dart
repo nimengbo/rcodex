@@ -1,8 +1,7 @@
-import 'dart:ui' show PathMetric;
-
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'desktop_motion.dart';
 import 'desktop_primitives.dart';
-import 'desktop_shimmer.dart' show DesktopAmbientLoop;
 import 'desktop_tokens.dart';
 
 /// 追光只重绘装饰层，输入正文与选区在扫光期间保持原树。
@@ -26,55 +25,46 @@ final class DesktopComposerShell extends StatefulWidget {
 }
 
 class _ComposerState extends State<DesktopComposerShell>
-    with TickerProviderStateMixin, WidgetsBindingObserver, DesktopAmbientLoop {
-  final _geometry = _OrbitGeometry();
-  late final fade =
-      AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 320),
-      )..addStatusListener((status) {
-        if (status == AnimationStatus.dismissed) sweep.stop();
-      });
+    with TickerProviderStateMixin {
   late final sweep = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 3600),
+    duration: const Duration(milliseconds: 3200),
   );
   late final press = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 180),
   );
   final pointer = ValueNotifier<Offset?>(null);
+  bool motion = false;
   @override
-  void syncMotion() {
-    if (!motionAllowed) {
-      sweep.stop();
-      fade.reset();
-    }
-    if (!interactiveMotion) {
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    motion = !MediaQuery.disableAnimationsOf(context);
+    if (!motion) {
       press.reset();
       pointer.value = null;
     }
-    if (!motionAllowed) return;
-    if (widget.busy) {
-      if (!sweep.isAnimating) sweep.repeat();
-      if (!fade.isForwardOrCompleted) fade.forward();
-    } else if (fade.isForwardOrCompleted) {
-      // 保持匀速直到淡出结束，避免光带在收尾处突然停住。
-      fade.reverse();
-    }
+    _sync();
+  }
+
+  void _sync() {
+    final run =
+        widget.busy &&
+        DesktopMotion.shouldRunAmbientLoop(context) &&
+        TickerMode.valuesOf(context).enabled;
+    if (run && !sweep.isAnimating) sweep.repeat();
+    if (!run && sweep.isAnimating) sweep.reset();
   }
 
   @override
   void didUpdateWidget(DesktopComposerShell old) {
     super.didUpdateWidget(old);
-    if (interactiveMotion && widget.recoil && !old.recoil) {
-      press.forward(from: 0);
-    }
+    _sync();
+    if (motion && widget.recoil && !old.recoil) press.forward(from: 0);
   }
 
   @override
   void dispose() {
-    fade.dispose();
     sweep.dispose();
     press.dispose();
     pointer.dispose();
@@ -90,9 +80,7 @@ class _ComposerState extends State<DesktopComposerShell>
           )
         : BorderRadius.circular(DesktopRadius.xxl);
     return MouseRegion(
-      onHover: interactiveMotion
-          ? (e) => pointer.value = e.localPosition
-          : null,
+      onHover: motion ? (e) => pointer.value = e.localPosition : null,
       onExit: (_) => pointer.value = null,
       child: ScaleTransition(
         scale: TweenSequence<double>([
@@ -105,8 +93,6 @@ class _ComposerState extends State<DesktopComposerShell>
           color: t.composerBg,
           borderColor: widget.dragging || widget.focused
               ? t.brandDot.withValues(alpha: widget.dragging ? .55 : .45)
-              : widget.busy && !motionAllowed
-              ? t.brandDot.withValues(alpha: .35)
               : null,
           animate: true,
           child: Stack(
@@ -118,14 +104,7 @@ class _ComposerState extends State<DesktopComposerShell>
                     borderRadius: radius,
                     child: RepaintBoundary(
                       child: CustomPaint(
-                        painter: _Sheen(
-                          _geometry,
-                          pointer,
-                          sweep,
-                          fade,
-                          t.brandDot,
-                          radius,
-                        ),
+                        painter: _Sheen(pointer, sweep, t.brandDot, radius),
                       ),
                     ),
                   ),
@@ -151,86 +130,54 @@ class _ComposerState extends State<DesktopComposerShell>
   }
 }
 
-// 每个输入框只保留最近一条空心轨道。悬停追光无需计算弧长。
-final class _OrbitGeometry {
-  (Size, BorderRadius)? _key;
-  late Path rail;
-  PathMetric? _metric;
-
-  PathMetric get metric => _metric ??= rail.computeMetrics().first;
-
-  void update(Size size, BorderRadius radius) {
-    final key = (size, radius);
-    if (_key == key) return;
-    final outer = radius.toRRect(Offset.zero & size);
-    rail = Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRRect(outer)
-      ..addRRect(outer.deflate(1.5));
-    _metric = null;
-    _key = key;
-  }
-}
-
-final class _Sheen extends CustomPainter {
-  _Sheen(
-    this.geometry,
-    this.pointer,
-    this.sweep,
-    this.fade,
-    this.color,
-    this.radius,
-  ) : super(repaint: Listenable.merge([pointer, sweep, fade]));
-
-  final _OrbitGeometry geometry;
-  final ValueNotifier<Offset?> pointer;
-  final Animation<double> sweep, fade;
-  final Color color;
+class _Sheen extends CustomPainter {
   final BorderRadius radius;
-
+  _Sheen(this.pointer, this.sweep, this.color, this.radius)
+    : super(repaint: Listenable.merge([pointer, sweep]));
+  final ValueNotifier<Offset?> pointer;
+  final Animation<double> sweep;
+  final Color color;
   @override
   void paint(Canvas canvas, Size size) {
-    final hover = pointer.value;
-    final opacity = Curves.ease.transform(fade.value);
-    if (size.shortestSide <= 3 || (hover == null && opacity == 0)) return;
-    geometry.update(size, radius);
-    canvas.save();
-    canvas.clipPath(geometry.rail);
-    final clear = color.withAlpha(0);
-    void glow(Offset point, double extent, List<Color> colors, double stop) {
-      final paint = Paint()
-        ..shader = RadialGradient(
-          colors: colors,
-          stops: [0, stop, 1],
-        ).createShader(Rect.fromCircle(center: point, radius: extent));
-      canvas.drawCircle(point, extent, paint);
+    if (size.shortestSide <= 3) return;
+    final rect = Offset.zero & size;
+    final edge = radius.toRRect(rect);
+    final inner = edge.deflate(1.5);
+    // 只绘制外沿，悬停与忙碌效果均不覆盖文字、光标和选区。
+    if (pointer.value case final point?) {
+      canvas.drawDRRect(
+        edge,
+        inner,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [color.withValues(alpha: .6), color.withValues(alpha: 0)],
+          ).createShader(Rect.fromCircle(center: point, radius: 130)),
+      );
     }
-
-    if (hover != null) {
-      glow(hover, 130, [
-        color.withValues(alpha: .6),
-        color.withValues(alpha: .12),
-        clear,
-      ], .45);
-    }
-    if (opacity > 0) {
-      // 第一条轮廓为外圈，直接按周长取样，直边与圆角使用相同线速度。
-      final metric = geometry.metric;
-      final point = metric
-          .getTangentForOffset(metric.length * sweep.value)
-          ?.position;
-      if (point != null) {
-        glow(point, size.shortestSide.clamp(0, 60).toDouble(), [
-          Color.lerp(color, Colors.white, .22)!.withValues(alpha: opacity),
-          color.withValues(alpha: opacity),
-          clear,
-        ], .25);
-      }
-    }
-    canvas.restore();
+    if (sweep.value <= 0) return;
+    final clear = color.withValues(alpha: 0);
+    canvas.drawDRRect(
+      edge,
+      inner,
+      Paint()
+        ..shader = SweepGradient(
+          colors: [clear, color.withValues(alpha: .85), clear, clear],
+          stops: const [0, .18, .22, 1],
+          transform: GradientRotation(sweep.value * 2 * math.pi),
+        ).createShader(rect),
+    );
+    canvas.drawDRRect(
+      edge,
+      edge.deflate(1),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [color.withValues(alpha: .32), clear],
+        ).createShader(Rect.fromLTWH(0, 0, size.width, 12)),
+    );
   }
 
   @override
-  bool shouldRepaint(_Sheen old) =>
-      old.color != color || old.radius != radius || old.geometry != geometry;
+  bool shouldRepaint(_Sheen old) => old.color != color || old.radius != radius;
 }

@@ -5,9 +5,9 @@ extension BotGroupsGatewayApi on GatewayApi {
     AuthConfig config,
     String path, {
     String method = 'GET',
+    Duration? timeout,
     Map<String, String>? query,
     Map<String, dynamic>? body,
-    Duration? timeout,
   }) async {
     final http.Response response;
     if (method == 'GET') {
@@ -15,6 +15,7 @@ extension BotGroupsGatewayApi on GatewayApi {
         config,
         path,
         queryParameters: query,
+        timeout: timeout,
         persist: path == '/botgroups',
       );
     } else {
@@ -223,12 +224,14 @@ extension BotGroupsGatewayApi on GatewayApi {
       config,
       '/botgroups/$encoded/messages',
       method: 'POST',
-      timeout: botGroupSendTimeout,
-      body:
-          selection?.body(trimmedReplyToId, replyToAskSeq) ??
-          {
+      // 路由可等待 15 秒，直连与加密中继共用独立的发送预算。
+      timeout: const Duration(seconds: 30),
+      body: {
+        if (clientMessageId != null) 'clientMessageId': clientMessageId,
+        if (selection != null)
+          ...selection.body(trimmedReplyToId, replyToAskSeq)
+        else ...{
             'content': content,
-            if (clientMessageId != null) 'clientMessageId': clientMessageId,
             if (mentions != null && mentions.isNotEmpty) 'mentions': mentions,
             if (attachments != null && attachments.length > 0)
               'attachments': attachments
@@ -243,6 +246,7 @@ extension BotGroupsGatewayApi on GatewayApi {
             if (replyToSeq != null && replyToSeq > 0) 'replyToSeq': replyToSeq,
             if (quote != null) 'quote': quote.toJson(),
           },
+      },
     );
     return BotGroupSendResult.fromJson(data);
   }

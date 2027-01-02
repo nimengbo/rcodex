@@ -459,7 +459,7 @@ test("Antigravity 运行中插话：取消旧轮次不提前结束会话，复�
   assert.equal(manager.getSessionById(session.id)?.status, "running");
 
   const done = nextEvent(manager, "session-finished");
-  const steered = await manager.steerSession({
+  const steered = await manager.steerSession({ deliveryMode: "interrupt_and_send",
     sessionId: session.id,
     prompt: "follow-up steer",
   });
@@ -494,7 +494,7 @@ test("Antigravity 运行中插话：取消旧轮次不提前结束会话，复�
 
   // 会话结束后再插话必须拒绝。
   await assert.rejects(
-    manager.steerSession({ sessionId: session.id, prompt: "too late" }),
+    manager.steerSession({ deliveryMode: "interrupt_and_send", sessionId: session.id, prompt: "too late" }),
     /没有可插话的活动轮次|不在执行中/,
   );
 });
@@ -553,10 +553,10 @@ test("Antigravity 插话遇 cancel 超时时自动恢复原生会话继续执行
   });
 
   const done = nextEvent(manager, "session-finished");
-  const firstSteer = manager.steerSession({ sessionId: session.id, prompt: "recover-after-timeout" });
+  const firstSteer = manager.steerSession({ deliveryMode: "interrupt_and_send", sessionId: session.id, prompt: "recover-after-timeout" });
   // 单飞插话锁应立即拒绝并发插话，避免互相覆盖。
   await assert.rejects(
-    manager.steerSession({ sessionId: session.id, prompt: "concurrent-steer" }),
+    manager.steerSession({ deliveryMode: "interrupt_and_send", sessionId: session.id, prompt: "concurrent-steer" }),
     /正在处理上一条插话|session_steer_unavailable/,
   );
   const steered = await firstSteer;

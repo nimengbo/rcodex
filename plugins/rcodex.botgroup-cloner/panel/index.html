@@ -14,7 +14,7 @@
           <p id="page-subtitle" class="subtitle"></p>
         </div>
         <div class="topbar-actions">
-          <div class="tabs" role="tablist" aria-labelledby="page-title">
+          <div class="tabs" role="tablist" aria-label="功能切换">
             <button id="tab-export" class="tab-btn is-active" role="tab" aria-selected="true" type="button"></button>
             <button id="tab-import" class="tab-btn" role="tab" aria-selected="false" type="button"></button>
           </div>
@@ -31,7 +31,7 @@
             <div class="toolbar">
               <div class="field grow">
                 <label id="lbl-export-group" for="export-group-select"></label>
-                <button type="button" id="export-group-select" disabled></button>
+                <select id="export-group-select"></select>
               </div>
               <div class="field format-toggle">
                 <span id="lbl-export-format" class="field-label"></span>
@@ -80,7 +80,7 @@
               <div class="toolbar">
                 <div class="field grow">
                   <label id="lbl-clone-source" for="clone-source-select"></label>
-                  <button type="button" id="clone-source-select" disabled></button>
+                  <select id="clone-source-select"></select>
                 </div>
                 <button id="btn-load-source" class="btn btn-secondary" type="button"></button>
               </div>
@@ -116,7 +116,10 @@
                 </div>
                 <div class="field">
                   <label id="lbl-policy-mode" for="target-policy-mode"></label>
-                  <button type="button" id="target-policy-mode" disabled></button>
+                  <select id="target-policy-mode">
+                    <option value="shadow"></option>
+                    <option value="enforced"></option>
+                  </select>
                 </div>
                 <div class="field span-full">
                   <label id="lbl-target-desc" for="target-group-desc"></label>
@@ -168,7 +171,6 @@
       </main>
     </div>
 
-    <script src="combobox.js"></script>
     <script src="panel.js"></script>
   </body>
 </html>

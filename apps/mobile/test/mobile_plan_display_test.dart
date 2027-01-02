@@ -603,6 +603,51 @@ void main() {
       ];
     }
 
+    testWidgets('单成员左右可收起，详情独立打开当前成员过程', (tester) async {
+      final activity = makeConcurrentActivities().first;
+      String? opened;
+      await tester.pumpWidget(
+        wrapPhone(
+          LiveBotGroupPlanBar(
+            activities: [activity],
+            members: members,
+            keyboardOpen: false,
+            mentionPopupVisible: false,
+            onOpenLiveSheet: (id) => opened = id,
+          ),
+        ),
+      );
+      final bar = find.byKey(const ValueKey('botgroup-plan-collapsed-bar'));
+      final details = find.byKey(
+        const ValueKey('botgroup-plan-open-process-btn'),
+      );
+      for (final key in [
+        'botgroup-plan-header-collapse-btn',
+        'botgroup-plan-collapse-btn',
+      ]) {
+        await tester.tap(bar);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        final close = find.byKey(ValueKey(key));
+        expect(tester.getSize(details), const Size.square(44));
+        expect(tester.getSize(close).height, greaterThanOrEqualTo(44));
+        expect(
+          tester.getRect(close).overlaps(tester.getRect(details)),
+          isFalse,
+        );
+        expect(find.byTooltip('查看实时过程'), findsOneWidget);
+        await tester.tap(details);
+        await tester.pump();
+        expect(opened, activity.botId);
+        opened = null;
+        await tester.tap(close);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(opened, isNull);
+        expect(bar, findsOneWidget);
+      }
+    });
+
     testWidgets('390px 多成员折叠 Facepile + 展开聚焦锁定 + 全部 Sheet 切换', (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -666,6 +711,7 @@ void main() {
       await tester.pump();
       expect(find.text('持久化 PlanSnapshot'), findsOneWidget);
 
+      expect(find.byTooltip('查看全部任务清单'), findsOneWidget);
       // 打开「全部」BottomSheet，检查可同时总览 3 名成员计划
       await tester.tap(
         find.byKey(const ValueKey('botgroup-plan-open-all-btn')),

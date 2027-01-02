@@ -120,7 +120,6 @@ function buildHandoffTarget(
 export function OfficeBriefingsView({
   pendingApprovalsCount,
   onOpenApprovals,
-  dateLabel: _dateLabel,
   onPlayBriefing,
   onOpenTeamMarket,
   onOpenGroups,

@@ -137,7 +137,7 @@ test("原图（width=0）缓存命中、修订变更失效、fileToken 变更不
   let downloads = 0
   let tokenNo = 0
   let rev = "etag-v1"
-  let genEtag = '"gen-1"'
+  const genEtag = '"gen-1"'
   const seenIfNoneMatch: (string | null)[] = []
 
   t.mock.method(globalThis, "fetch", async (path: string, init?: RequestInit) => {

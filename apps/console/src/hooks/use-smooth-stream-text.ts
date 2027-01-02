@@ -37,10 +37,10 @@ export function useSmoothStreamText({
     effectiveBypass || !active ? text.length : 0
   )
   const displayedLenRef = React.useRef(displayedLen)
-  displayedLenRef.current = displayedLen
+  React.useLayoutEffect(() => { displayedLenRef.current = displayedLen })
   const prevTextRef = React.useRef(text)
   const targetTextRef = React.useRef(text)
-  targetTextRef.current = text
+  React.useLayoutEffect(() => { targetTextRef.current = text })
 
   React.useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return

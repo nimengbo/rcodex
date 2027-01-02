@@ -61,3 +61,46 @@ test("截断索引中旧卡缺状态保持等待，热轮询跳过复核，索�
   assert.equal((await task()).autoStatus, "done");
   assert.equal(batch.mock.callCount(), 2);
 });
+
+test("销毁看板等待已入队的最后一次投影完成", async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "board-drain-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const groupStore = new BotGroupStore(root);
+  const board = new BotGroupTaskBoardStore({
+    groupStore, taskBotStore: new TaskBotStore(root), getLiveActivities: () => [],
+  });
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  t.mock.method(groupStore, "getGroup", async () => { await blocked; return undefined; });
+  const projection = board.syncGroupNow("drain");
+  let closed = false;
+  const closing = board.dispose().then(() => { closed = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  try {
+    assert.equal(closed, false);
+  } finally {
+    release();
+  }
+  await closing;
+  assert.equal(closed, true);
+  assert.equal(await projection, undefined);
+});
+
+test("同群连续投影请求在最后一次触发后 150ms 合并执行一次", async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "board-debounce-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const board = new BotGroupTaskBoardStore({
+    groupStore: new BotGroupStore(root), taskBotStore: new TaskBotStore(root), getLiveActivities: () => [],
+  });
+  const sync = t.mock.method(board, "syncGroupNow", async () => undefined);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  board.scheduleGroupSync("alpha");
+  t.mock.timers.tick(100);
+  board.scheduleGroupSync("alpha");
+  t.mock.timers.tick(149);
+  assert.equal(sync.mock.callCount(), 0);
+  t.mock.timers.tick(1);
+  assert.equal(sync.mock.callCount(), 1);
+  assert.deepEqual(sync.mock.calls[0]?.arguments, ["alpha", true]);
+  await board.dispose();
+});

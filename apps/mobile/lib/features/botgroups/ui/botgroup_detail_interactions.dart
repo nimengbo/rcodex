@@ -107,7 +107,6 @@ extension _BotGroupDetailInteractions on _BotGroupDetailPresentation {
             detailChat.messages = bySeq.values.toList(growable: false)
               ..sort((a, b) => a.seq.compareTo(b.seq));
           });
-          detailOutbound.reconcileOutbound(resp.messages);
           exists = detailChat.messages.any((m) => m.seq == seq);
         }
       } catch (_) {
@@ -378,18 +377,15 @@ extension _BotGroupDetailInteractions on _BotGroupDetailPresentation {
     final targetName = result.targetGroupName.isNotEmpty
         ? result.targetGroupName
         : context.tr('目标群');
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('${context.tr('已转交至')} $targetName'),
-        action: SnackBarAction(
-          label: context.tr('去查看'),
-          onPressed: () {
-            unawaited(
-              _openGroupById(result.targetGroupId, fallbackName: targetName),
-            );
-          },
-        ),
-      ),
+    AppToast.show(
+      context,
+      '${context.tr('已转交至')} $targetName',
+      actionLabel: context.tr('去查看'),
+      onAction: () {
+        if (mounted) {
+          unawaited(_openGroupById(result.targetGroupId, fallbackName: targetName));
+        }
+      },
     );
   }
 

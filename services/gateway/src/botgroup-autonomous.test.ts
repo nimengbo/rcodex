@@ -1,3 +1,4 @@
+import { waitForTestState } from "./test-support/wait.test.js";
 import { BotGroupActionToolRouteService } from "./botgroup/botgroup-action-tool-route.js";
 import { createActionSampler } from "./botgroup/botgroup-action-repair.js";
 import { actionMcpServers, BotGroupActionToolPolicy } from "./botgroup/botgroup-action-tool-policy.js";
@@ -673,10 +674,10 @@ async function verifyActionDelivery(mode: typeof deliveryModes[number]) {
       assert.ok(feMsg && feMsg.content.includes("前端筛选下拉框"));
       assert.ok(beMsg && beMsg.content.includes("后端 status 参数过滤"));
     } finally {
-      service.dispose();
+      await service.dispose();
     }
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 }
 
@@ -874,10 +875,10 @@ test("BotGroupService 持久化复用成员原生会话（continueSession + 增�
       assert.equal(continueCalls.length, 4, "重置上下文后首轮不应复用旧会话");
       assert.equal(startCalls.length, 5);
     } finally {
-      service.dispose();
+      await service.dispose();
     }
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -1022,10 +1023,10 @@ test("BotGroupService 无代码仓咨询群自动隔离交付目录、切换咨�
       assert.equal(startCalls.length, 3, "cancelled 后应重建会话并携带完整近期群上下文");
       assert.match(startCalls[2]!.prompt, /尾段关键结论-T1优先测置物架与15kg哑铃/, "超过 600 字的专家结论应完整保留不被腰斩");
     } finally {
-      service.dispose();
+      await service.dispose();
     }
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -1183,16 +1184,16 @@ test("BotGroupService 多角色拟人化主动认领 + 并行完成后自动 Fan
       assert.equal(lastMsg.meta?.synthesis, true);
       assert.match(lastMsg.content, /两阶段改版思路/);
     } finally {
-      service.dispose();
+      await service.dispose();
     }
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
 test("normalizeLayeredClaims 仅去重与专家混排的 Lead，不限制非 Lead 职能自由并行；同波防重精确绑定 hop 不阻断后续联调", () => {
   const members: BotGroupMemberBinding[] = [
-    { botId: "pm", role: "lead", handle: "pm", focus: "产品统筹" },
+    { botId: "pm", role: "lead", isLead: true, handle: "pm", focus: "产品统筹" },
     { botId: "ux", role: "specialist", handle: "ux", focus: "交互体验" },
     { botId: "ui", role: "specialist", handle: "ui", focus: "视觉设计" },
     { botId: "dev", role: "dev", handle: "dev", focus: "前端开发" },
@@ -1447,10 +1448,10 @@ test("BotGroupService 端到端并行收敛：注入 COLLABORATION_STATE、拦�
         "仅先落地 V1 过程降噪",
       ]);
     } finally {
-      service.dispose();
+      await service.dispose();
     }
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -1717,12 +1718,12 @@ test("BotGroupService 堵死同波上游扇入重跑、发新消息中止旧会�
       // 场景 2A：默认不打断进行中的成员，其他空闲成员可立刻并发接单处理新需求
       calls.length = 0;
       await service.sendGroupMessage(group.id, { content: "@pm 旧轮阻塞任务" });
-      await new Promise((r) => setTimeout(r, 20));
+      await waitForTestState(() => pendingResolvers.size === 1);
       assert.equal(interruptedSessionIds.length, 0);
       assert.equal(pendingResolvers.size, 1);
 
       await service.sendGroupMessage(group.id, { content: "@claude 新需求同步处理" });
-      await new Promise((r) => setTimeout(r, 30));
+      await waitForTestState(() => calls.some(t => t.includes("主程研发")));
       // 旧轮阻塞中的 PM 绝不能被默认发消息打断，同时空闲的 Dev 已经立即并发执行完毕
       assert.equal(interruptedSessionIds.length, 0);
       assert.ok(calls.some((t) => t.includes("主程研发")));
@@ -1737,10 +1738,10 @@ test("BotGroupService 堵死同波上游扇入重跑、发新消息中止旧会�
       assert.equal(interruptedSessionIds.length, 1);
       assert.equal(calls.filter((t) => t.includes("主程研发")).length, 2);
     } finally {
-      service.dispose();
+      await service.dispose();
     }
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -1857,10 +1858,10 @@ test("BotGroupService 分支失败时 Fan-in 如实提示部分成员异常而�
       assert.match(pmSynPrompt.prompt, /执行异常未产出：UX 专家/);
       assert.doesNotMatch(pmSynPrompt.prompt, /专家组并行分析已齐备/);
     } finally {
-      service.dispose();
+      await service.dispose();
     }
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -1984,7 +1985,7 @@ test("BotGroupService 支持在途任务不被打断并完成回复、精准单�
     try {
       // 1) Dev 开始长耗时开发，中途管理员向 PM 提新需求 -> PM 立即并发响应，Dev 不被打断且最终正常产出回复
       await service.sendGroupMessage(group.id, { content: "@claude 长耗时开发 desktop 界面" });
-      await new Promise((r) => setTimeout(r, 20));
+      await waitForTestState(() => pendingResolvers.size === 1);
       const devSessId = startedSessions.find((s) => s.title.includes("主程研发"))?.id!;
       assert.ok(pendingResolvers.has(devSessId));
 
@@ -2007,7 +2008,7 @@ test("BotGroupService 支持在途任务不被打断并完成回复、精准单�
       // 2) PM 和 Dev 同时长耗时运行 -> 单成员强制打断 Dev，仅 Dev 被中止且清掉续聊绑定，PM 正常继续完成
       await service.sendGroupMessage(group.id, { content: "@pm 长耗时梳理 PRD" });
       await service.sendGroupMessage(group.id, { content: "@claude 长耗时重构代码" });
-      await new Promise((r) => setTimeout(r, 25));
+      await waitForTestState(() => pendingResolvers.size === 2);
 
       const runningDev = [...pendingResolvers.keys()].find((id) =>
         sessionsById.get(id)?.title.includes("主程研发"),
@@ -2036,10 +2037,10 @@ test("BotGroupService 支持在途任务不被打断并完成回复、精准单�
       assert.ok(latestDevRun);
       assert.equal(latestDevRun.isContinue, false);
     } finally {
-      service.dispose();
+      await service.dispose();
     }
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -2281,10 +2282,10 @@ test("BotGroupService 复现 500 条超长续聊窗口不吞回复且 2 人并�
       );
       assert.ok(pmPrompts.some((p) => p.includes("已跳过未参与：架构师 Lead-nmb")));
     } finally {
-      service.dispose();
+      await service.dispose();
     }
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -2629,10 +2630,10 @@ test("routeAutonomousNextTurn + BotGroupService 端到端自主续棒：研发�
       await parallelCoordinator.waitIdle("g-parallel");
       assert.equal(parallelCoordinator.hasOtherActiveBranches("g-parallel", 1, "a"), false);
     } finally {
-      service.dispose();
+      await service.dispose();
     }
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -2964,10 +2965,10 @@ test("BotGroupService 全员 [PASS] 兜底：单非Lead或全组跳过时自动�
         ["dev-bot", "pm-bot", "qa-bot"],
       );
     } finally {
-      service.dispose();
+      await service.dispose();
     }
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -3248,7 +3249,7 @@ test("evaluateAutonomousNextTurn 与 BotGroupService 端到端：漏写 ask_user
       assert.equal(routerCalls, 1);
       await service.waitForIdle();
     } finally {
-      service.dispose();
+      await service.dispose();
     }
   } finally {
     await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
@@ -3581,7 +3582,7 @@ for (const modeName of ["legacy", "enforced"] as const) test("并行分支活跃
       assert.match(errMsg.content, /本轮底层执行已中断/);
     } finally {
       releaseDevB?.();
-      service.dispose();
+      await service.dispose();
     }
   } finally {
     await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
@@ -3747,7 +3748,7 @@ test("parseAutonomousBotOutput 派单任务上限提升至 4000 且超限时保�
 
 test("enforced 显式汇总轮回传上一波参与者开新波次（水牛+奶子哥并行 -> 铁血战马汇总 -> 水牛 Round 2 仅投递一次）", async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-syn-round2-"));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 }));
   const taskBotStore = new TaskBotStore(dir);
   await taskBotStore.ensureRoot();
   const botGroupStore = new BotGroupStore(dir);
@@ -3896,7 +3897,7 @@ test("enforced 显式汇总轮回传上一波参与者开新波次（水牛+奶�
 
 test("enforced 汇总轮 invalid_handoffs 允许单次参数补偿（禁用 auto_infer），catch 不连坐并发分支，触顶 max_hops 收敛 needs_attention", async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-syn-guards-"));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 }));
   const taskBotStore = new TaskBotStore(dir);
   await taskBotStore.ensureRoot();
   const botGroupStore = new BotGroupStore(dir);
@@ -4004,7 +4005,7 @@ test("enforced 汇总轮 invalid_handoffs 允许单次参数补偿（禁用 auto
 
 test("enforced 汇总轮：invalid_handoffs 单次补偿、recoveryOnly 禁再派单与全量丢单置 needs_attention", async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-syn-repair-"));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 }));
   const taskBotStore = new TaskBotStore(dir);
   await taskBotStore.ensureRoot();
   const botGroupStore = new BotGroupStore(dir);
@@ -4114,7 +4115,7 @@ test("enforced 汇总轮：invalid_handoffs 单次补偿、recoveryOnly 禁再�
 
 test("enforced 部分丢单写 actionArbitration 与 stage_event，汇总全量丢单置 needs_attention，deferredAskUserBotIds 按波次隔离", async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-syn-drop-"));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 }));
   const taskBotStore = new TaskBotStore(dir);
   await taskBotStore.ensureRoot();
   const botGroupStore = new BotGroupStore(dir);
@@ -4231,7 +4232,7 @@ test("enforced 部分丢单写 actionArbitration 与 stage_event，汇总全量�
 
 test("Round 1 补修回归：工具层拒绝汇总轮置 needs_attention、非 enforced 硬拒绝禁绕过、落盘抛错空新波次收敛且保留 failureMessage.seq", async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-r1-fixes-"));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 }));
   const taskBotStore = new TaskBotStore(dir);
   await taskBotStore.ensureRoot();
   const botGroupStore = new BotGroupStore(dir);

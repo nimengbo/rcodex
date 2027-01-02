@@ -45,15 +45,14 @@ final class _SettingsAppearancePanelState extends State<SettingsAppearancePanel>
   final _hexCtrl = TextEditingController(text: '#2563EB');
   bool _loading = false;
   bool _busy = false;
-  String? _selectedAccentKey;
+  String? _selectedAccentKey = 'graphite';
 
-  static const _accentPresets = <(String, String)>[
-    ('vermilion', '山径朱砂'),
-    ('graphite', '石墨'),
-    ('blue', '钴蓝'),
-    ('emerald', '青翠'),
-    ('violet', '暮紫'),
-    ('amber', '琥珀'),
+  static const _accentPresets = <(String, String, Color)>[
+    ('graphite', '石墨', Color(0xFF1B1A18)),
+    ('blue', '钴蓝', Color(0xFF2563EB)),
+    ('emerald', '青翠', Color(0xFF008754)),
+    ('violet', '暮紫', Color(0xFF6F4DDE)),
+    ('amber', '琥珀', Color(0xFFBD5B00)),
   ];
 
   @override
@@ -235,7 +234,6 @@ final class _SettingsAppearancePanelState extends State<SettingsAppearancePanel>
   }
 
   DesktopAccent _resolveAccent(String key) => switch (key) {
-    'vermilion' => DesktopAccent.vermilion,
     'blue' => DesktopAccent.blue,
     'emerald' => DesktopAccent.emerald,
     'violet' => DesktopAccent.violet,
@@ -247,8 +245,6 @@ final class _SettingsAppearancePanelState extends State<SettingsAppearancePanel>
   @override
   Widget build(BuildContext context) {
     final tokens = RcodexDesktopTokens.of(context);
-    final selectedAccent =
-        widget.window?.accent.name ?? _selectedAccentKey ?? tokens.accent.name;
     final activePack = _activePack;
     final showEscape = !activePack.isDefault;
 
@@ -353,7 +349,7 @@ final class _SettingsAppearancePanelState extends State<SettingsAppearancePanel>
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  for (final (key, label) in _accentPresets)
+                  for (final (key, label, swatch) in _accentPresets)
                     Tooltip(
                       message: label,
                       child: GestureDetector(
@@ -366,9 +362,9 @@ final class _SettingsAppearancePanelState extends State<SettingsAppearancePanel>
                           height: 24,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: tokens.copyWith(accent: _resolveAccent(key)).primary,
-                            border: selectedAccent == key
-                                ? Border.all(color: tokens.textPrimary, width: 2)
+                            color: swatch,
+                            border: _selectedAccentKey == key
+                                ? Border.all(color: tokens.primary, width: 2)
                                 : null,
                           ),
                         ),

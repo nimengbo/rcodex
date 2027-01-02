@@ -411,3 +411,13 @@ test("A2 settleInterruptedTasks：单条/批量/乐观锁/活跃持有/all_safe 
   assert.equal((await l.getTask("group:5"))?.status, "running");
   assert.equal((await l.getTask("group:6"))?.status, "interrupted_by_restart");
 });
+
+test("四路重启只提示缺失的一路", async t => {
+  const ledger = await setup(t);
+  const task = await ledger.createTask(identity(1), ["a","b","c","d"], "root", "a");
+  for (const i of task.intents.slice(0,3)) {
+    await beginDelivery(ledger, "group:1", i.waveKey, i.targetBotId, i.intentId, false, 1);
+    await ledger.recordOutcome("group:1", undefined, { botId: i.targetBotId, intentId: i.intentId, status: "completed" });
+  }
+  assert.deepEqual((await ledger.recoverWithSummary()).interrupted[0]?.unfinishedBotIds, ["d"]);
+});

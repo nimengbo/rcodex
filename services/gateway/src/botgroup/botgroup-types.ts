@@ -667,6 +667,7 @@ export interface BotGroupMemberSessionBinding {
   lastInjectedRepoMapCommit?: string;
   /** 已在该底层会话上连续执行的回合数，用于防超长会话上下文膨胀。 */
   turnCount: number;
+  agyImageUsage?: import("./botgroup-session-turn-limit.js").AgyImageUsage;
   rebuildReason?: BotGroupSessionRebuildReason;
   rebuildDetail?: string;
   handoverCapsule?: BotGroupHandoverCapsule;
@@ -956,6 +957,9 @@ export interface BotGroupPendingAsksInboxResponse {
 }
 
 export interface BotGroupMessageMeta extends Record<string, unknown>, BotGroupTurnMetrics {
+  /** 客户端发送编号随 HTTP、实时消息和历史透传，指纹由服务端生成。 */
+  clientMessageId?: string;
+  clientMessageFingerprint?: string;
   review?:{workId:string;revision:number;purpose:"final";enabled:boolean;options:import("./botgroup-work-review.js").ReviewOption[]};
   synthesisRecovery?: { taskId: BotGroupTaskId; waveKey: string; branchSeqs: number[] };
   /** 跨群转单回传摘要元信息（只写 system 摘要，不唤醒源群 Bot）。 */
@@ -975,10 +979,6 @@ export interface BotGroupMessageMeta extends Record<string, unknown>, BotGroupTu
   /** 本轮助手产出的权威结构化成品卡片引用（单条上限 10 条，零宿主机绝对路径）。 */
   deliverables?: MessageDeliverableRef[];
   deliverablesTruncated?: boolean;
-  /** 普通群消息的客户端关联标识，旧客户端无此字段。 */
-  clientMessageId?: string;
-  clientMessageDigest?: string;
-  routedBotIds?: string[];
   /** 与本轮实时预览配对，旧消息无此字段。 */
   liveTurnId?: string;
   taskId?: BotGroupTaskId;
@@ -1056,7 +1056,6 @@ export interface BotGroupMessageSegmentMeta {
 }
 
 export interface BotGroupMessageIndex {
-  recentClientMessages?: { id: string; seq: number }[];
   latestSeq: number;
   totalCount: number;
   rollingSummary: string;

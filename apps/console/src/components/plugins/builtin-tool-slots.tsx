@@ -279,9 +279,9 @@ export function DevOfficePreviewHost({
   const [dispatchedRequest, setDispatchedRequest] =
     React.useState<DevOfficePreviewRequest | null>(null)
   const onApplyRef = React.useRef(onApplyPrecisionEdit)
-  onApplyRef.current = onApplyPrecisionEdit
+  React.useLayoutEffect(() => { onApplyRef.current = onApplyPrecisionEdit })
   const onCloseRef = React.useRef(onClose)
-  onCloseRef.current = onClose
+  React.useLayoutEffect(() => { onCloseRef.current = onClose })
 
   // 切换会话 / 智能体 / 协作群时清空旧派发请求，避免串群残留
   React.useEffect(() => {

@@ -1,3 +1,4 @@
+import '../../widgets/app_modal_bottom_sheet.dart';
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_text.dart';
@@ -399,7 +400,9 @@ Future<void> showVoicePermissionSheet(
 }) {
   final tokens = context.appThemeTokens;
   final colorScheme = Theme.of(context).colorScheme;
-  return showModalBottomSheet<void>(
+  return showAppModalBottomSheet<void>(
+    fullWidth: true,
+    showDragHandle: false,
     context: context,
     backgroundColor: tokens.surface,
     shape: const RoundedRectangleBorder(

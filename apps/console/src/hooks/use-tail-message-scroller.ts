@@ -154,13 +154,13 @@ export function useTailMessageScroller(options: UseTailMessageScrollerOptions) {
   const isTouchingRef = React.useRef(false)
   const touchStartYRef = React.useRef<number | null>(null)
   const activeRef = React.useRef(active)
-  activeRef.current = active
+  React.useLayoutEffect(() => { activeRef.current = active })
   const detachedHistoryRef = React.useRef(detachedHistory)
-  detachedHistoryRef.current = detachedHistory
+  React.useLayoutEffect(() => { detachedHistoryRef.current = detachedHistory })
   const activeStreamTurnIdsRef = React.useRef<readonly string[]>(activeStreamTurnIds)
-  activeStreamTurnIdsRef.current = activeStreamTurnIds
+  React.useLayoutEffect(() => { activeStreamTurnIdsRef.current = activeStreamTurnIds })
   const smoothStreamFollowRef = React.useRef(smoothStreamFollow)
-  smoothStreamFollowRef.current = smoothStreamFollow
+  React.useLayoutEffect(() => { smoothStreamFollowRef.current = smoothStreamFollow })
   const prevActiveRef = React.useRef(active)
   const savedScrollTopRef = React.useRef<number | null>(null)
   const prevScrollHeightRef = React.useRef<number | null>(null)

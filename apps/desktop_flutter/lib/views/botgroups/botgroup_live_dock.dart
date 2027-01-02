@@ -280,11 +280,10 @@ class _DesktopBotGroupLiveWorkDockState
                                 ),
                               ),
                               Expanded(
-                                child: DesktopShimmerText(
+                                child: Text(
                                   silentSec >= 60
                                       ? '等待模型响应（已静默 ${formatCompactSeconds(silentSec)}）'
                                       : leadStep,
-                                  running: silentSec < 60 && focus.status == 'running',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: DesktopType.caption.copyWith(

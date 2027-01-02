@@ -66,7 +66,7 @@ void main() {
       expect(projected.customColor, const Color(0xFF1D4ED8));
 
       final fallback = projectStylePackToDesktopTokens(null, Brightness.dark);
-      expect(fallback.accent, DesktopAccent.vermilion);
+      expect(fallback.accent, DesktopAccent.graphite);
     });
 
     test('拦截错误 schema、超 16KB、非法 ID、官方 ID、原型键、注入特征与低对比度', () {
@@ -196,9 +196,6 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-
-      expect(find.byTooltip('山径朱砂'), findsOneWidget);
-      expect(find.byTooltip('石墨'), findsOneWidget);
 
       // 点击内置非默认风格包「暖纸阅读」
       await tester.tap(find.text('暖纸阅读'));

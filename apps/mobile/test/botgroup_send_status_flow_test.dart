@@ -1,3 +1,4 @@
+import 'package:rcodex_protocol/services/gateway_api_exception.dart';
 import 'dart:async';
 import 'package:remote_vibecoding_mobile/widgets/botgroups/botgroup_mention_draft.dart';
 import 'package:remote_vibecoding_mobile/widgets/botgroups/botgroup_composer_bar.dart';
@@ -99,7 +100,7 @@ void main() {
         sendMessage: ({required content, mentions, attachments, preferQueue = false}) async {
           sent = content;
           routed = mentions;
-          throw Exception('offline');
+          throw const GatewayApiException(message: '拒绝', statusCode: 403);
         },
       ),
     );
@@ -280,7 +281,7 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('发送失败保留气泡并支持原地重试成功上屏', (tester) async {
+  testWidgets('超时先确认再支持原地重试成功上屏', (tester) async {
     Completer<BotGroupSendResult>? pendingSendCompleter;
     var sendCallCount = 0;
     var timelineMessages = <BotGroupMessageModel>[];
@@ -323,12 +324,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('botgroup-send-button')));
     await tester.pump();
 
-    pendingSendCompleter.completeError(Exception('网络连接超时'));
+    pendingSendCompleter.completeError(TimeoutException('网络连接超时'));
     await tester.pump();
     await tester.pump();
 
-    expect(find.textContaining('发送失败'), findsOneWidget);
-    expect(find.text('重试'), findsOneWidget);
+    expect(find.textContaining('发送失败'), findsNothing);
+    expect(find.text('发送结果确认中…'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(find.text('暂未确认送达，点此重试'), findsOneWidget);
     expect(find.text('重试验证需求文本'), findsOneWidget);
 
     // 点击“重试”成功上屏
@@ -345,7 +350,7 @@ void main() {
     timelineMessages = [persisted];
     latestSeq = 2;
     pendingSendCompleter = Completer<BotGroupSendResult>();
-    await tester.tap(find.text('重试'));
+    await tester.tap(find.text('暂未确认送达，点此重试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 180));
     await tester.pump(const Duration(milliseconds: 150));
@@ -384,7 +389,7 @@ void main() {
     expect(size.height, 19.0);
   });
 
-  testWidgets('暗色主题下群输入有内容时发送按钮前景色与主色保持高对比度，且群顶栏支持连接状态徽标', (
+  testWidgets('暗色主题下群输入有内容时发送按钮前景色与主色保持高对比度，且群更多操作显示连接状态徽标', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -420,9 +425,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('gateway-p2p-path-badge')), findsOneWidget);
-    expect(find.text('P2P'), findsOneWidget);
-
     await tester.enterText(
       find.byKey(const ValueKey('botgroup-composer-text-field')),
       '检查暗色发送按钮对比度',
@@ -445,6 +447,11 @@ void main() {
       btn.style?.foregroundColor?.resolve(<WidgetState>{}),
       isNot(Colors.white),
     );
+
+    await tester.tap(find.byKey(const ValueKey('botgroup-more-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('gateway-p2p-path-badge')), findsOneWidget);
+    expect(find.text('P2P'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();

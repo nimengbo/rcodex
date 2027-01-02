@@ -562,7 +562,7 @@ void main() {
     );
     final decoration = background.decoration as BoxDecoration;
     final radius = decoration.borderRadius!.resolve(TextDirection.ltr);
-    expect(radius, BorderRadius.circular(26));
+    expect(radius, BorderRadius.circular(24));
     expect(decoration.gradient, isNull);
     expect(decoration.color, AppThemeTokens.professionalLight.surface);
     final style = AppModalStyle.menuDecoration(AppThemeTokens.professionalLight);
@@ -743,7 +743,7 @@ void main() {
     final decoration = background.decoration as BoxDecoration;
     expect(decoration.gradient, isNull);
     expect(decoration.color!.a, 1);
-    expect(decoration.borderRadius, BorderRadius.circular(26));
+    expect(decoration.borderRadius, BorderRadius.circular(24));
     expect(decoration.boxShadow, AppModalStyle.menuDecoration(
       tester.element(find.byKey(const ValueKey('session-runtime-menu-background'))).appThemeTokens,
     ).boxShadow);

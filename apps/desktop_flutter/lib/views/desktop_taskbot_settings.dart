@@ -20,89 +20,6 @@ import 'taskbot_settings_api.dart';
 part 'taskbot_settings_appearance.dart';
 part 'taskbot_settings_webhook.dart';
 
-DesktopModelPickerValue taskBotModelValue(TaskBotModel bot) =>
-    DesktopModelPickerValue(
-      provider: bot.provider,
-      providerConfigId: bot.providerConfigId,
-      model: bot.model ?? '',
-      reasoningEffort: bot.reasoningEffort,
-    );
-
-// 只提交实际变化的字段，防止保存其他设置时意外覆盖分组策略。
-BotJson taskBotModelChanges(TaskBotModel bot, DesktopModelPickerValue next) {
-  String? clean(String? value) =>
-      value == null || value.trim().isEmpty ? null : value.trim();
-  return {
-    if (bot.provider != next.provider) 'provider': next.provider,
-    if (clean(bot.providerConfigId) != clean(next.providerConfigId))
-      'providerConfigId': clean(next.providerConfigId),
-    if (clean(bot.model) != clean(next.model)) 'model': clean(next.model),
-    if (clean(bot.reasoningEffort) != clean(next.reasoningEffort))
-      'reasoningEffort': clean(next.reasoningEffort),
-  };
-}
-
-// 仅对用户确认过的那一组配置授权脱组。
-bool taskBotModelConfigMatches(BotSettings original, BotSettings latest) =>
-    original.grouped == latest.grouped &&
-    original.modelGroupId == latest.modelGroupId &&
-    taskBotModelChanges(latest.bot, taskBotModelValue(original.bot)).isEmpty;
-
-Future<bool> confirmTaskBotDetach(
-  BuildContext context,
-  BotSettings settings,
-) async {
-  final tokens = RcodexDesktopTokens.of(context);
-  final group = settings.modelGroupName ?? '模型分组';
-  return await showDialog<bool>(
-        context: context,
-        barrierColor: tokens.drawerScrim,
-        builder: (dialog) => Dialog(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          child: SizedBox(
-            width: 448,
-            child: DesktopSurface(
-              elevation: DesktopElevation.l4,
-              radius: 16,
-              padding: const EdgeInsets.all(20),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 16,
-                  children: [
-                    const Text('移出模型分组？', style: DesktopType.title),
-                    Text(
-                      '「${settings.bot.name}」当前跟随模型分组「$group」。单独修改后将不再跟随该分组。',
-                    ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Wrap(
-                        spacing: 8,
-                        children: [
-                          DesktopButton(
-                            onPressed: () => Navigator.pop(dialog, false),
-                            child: const Text('取消'),
-                          ),
-                          DesktopButton(
-                            kind: DesktopButtonKind.primary,
-                            onPressed: () => Navigator.pop(dialog, true),
-                            child: const Text('仅移出分组并单独修改'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ) ??
-      false;
-}
-
 class DesktopTaskBotSettings extends StatefulWidget {
   const DesktopTaskBotSettings({
     super.key,
@@ -191,7 +108,12 @@ class _SettingsState extends State<DesktopTaskBotSettings> {
     tags = originalTags;
     enabled = bot.enabled;
     permission = current!.permission;
-    model = taskBotModelValue(bot);
+    model = DesktopModelPickerValue(
+      provider: bot.provider,
+      providerConfigId: bot.providerConfigId,
+      model: bot.model ?? '',
+      reasoningEffort: bot.reasoningEffort,
+    );
   }
 
   int get changes {
@@ -203,7 +125,10 @@ class _SettingsState extends State<DesktopTaskBotSettings> {
       !listEquals(tags, originalTags),
       enabled != bot.enabled,
       permission != current!.permission,
-      taskBotModelChanges(bot, model).isNotEmpty,
+      model.provider != bot.provider ||
+          model.providerConfigId != bot.providerConfigId ||
+          model.model != (bot.model ?? '') ||
+          model.reasoningEffort != bot.reasoningEffort,
     ].where((changed) => changed).length;
   }
 
@@ -238,19 +163,6 @@ class _SettingsState extends State<DesktopTaskBotSettings> {
   }
 
   Future<void> save() async {
-    final original = current!;
-    final patch = taskBotModelChanges(original.bot, model);
-    if (patch.isNotEmpty) {
-      if (original.grouped) {
-        if (!await confirmTaskBotDetach(context, original) || !mounted) return;
-        patch['detachFromModelGroup'] = true;
-      }
-      final latest = await api.fetch();
-      if (!mounted) return;
-      if (!taskBotModelConfigMatches(original, latest)) {
-        throw const FormatException('模型配置已变更，请重新打开配置后再试。');
-      }
-    }
     final result = await api.update({
       'name': name.text.trim(),
       'description': description.text.trim(),
@@ -260,7 +172,14 @@ class _SettingsState extends State<DesktopTaskBotSettings> {
           ? null
           : workspace.text.trim(),
       'permissionMode': permission,
-      ...patch,
+      'provider': model.provider,
+      'providerConfigId': model.providerConfigId?.isEmpty == true
+          ? null
+          : model.providerConfigId,
+      'model': model.model.isEmpty ? null : model.model,
+      'reasoningEffort': model.reasoningEffort?.isEmpty == true
+          ? null
+          : model.reasoningEffort,
     });
     accept(result, resetCore: true);
     if (mounted) desktopToast(context, '配置已保存');
@@ -471,9 +390,7 @@ class _SettingsState extends State<DesktopTaskBotSettings> {
                               IconButton(
                                 tooltip: '选择项目目录',
                                 onPressed: busy ? null : chooseWorkspace,
-                                icon: const DesktopIcon(
-                                  DesktopGlyph.folderOpen,
-                                ),
+                                icon: const DesktopIcon(DesktopGlyph.folderOpen),
                               ),
                             ],
                           ),

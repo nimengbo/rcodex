@@ -137,9 +137,9 @@ async function createServiceEnv() {
     sessions,
     service,
     cleanup: async () => {
-      service.dispose();
-      await fs.rm(dataDir, { recursive: true, force: true });
-      await fs.rm(repoDir, { recursive: true, force: true });
+      await service.dispose();
+      await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
+      await fs.rm(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
     },
   };
 }
@@ -235,7 +235,7 @@ test("启动自愈对账：跨归档分段识别显式 resolvedAskSeqs 核销，
     assert.equal(repeat.currentStatus, "resolved");
     assert.equal(repeat.resolvedBySeq, reply.seq);
   } finally {
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -304,7 +304,7 @@ test("多卡保护与纯函数一致性：普通聊天绝不误清显式 pending
     assert.equal((await coldStore.inspectAskMessage(group.id, { seq: ask1.seq })).status, "resolved");
     assert.equal((await coldStore.inspectAskMessage(group.id, { seq: ask2.seq })).status, "pending");
   } finally {
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -773,6 +773,6 @@ test("store.settlePendingAsk：同一 resolvedAskSeqs 回复首次核销返回 s
     assert.equal(otherAttempt.ask?.meta?.askResolvedReply, "按方案 2 执行");
     assert.deepEqual(otherAttempt.pendingAsks, []);
   } finally {
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });

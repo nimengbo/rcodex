@@ -54,7 +54,7 @@ export function officeHtmlFileName(href: string) {
     /^sandbox:(?:\/\/(?:localhost)?(?=\/))?(\/(?![\\/])[^?#]*)(?:\?[^#]*)?(?:#.*)?$/i.exec(href)
   const isValidSandbox = Boolean(
     sandboxMatch &&
-      !/[\x00-\x1f\x7f]/.test(sandboxMatch[1]) &&
+      !Array.from(sandboxMatch[1]).some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127) &&
       !(() => {
         try {
           return decodeURIComponent(sandboxMatch[1]).split(/[\\/]/).includes("..")

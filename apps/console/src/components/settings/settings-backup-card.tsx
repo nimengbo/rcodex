@@ -79,7 +79,7 @@ export function SettingsPackBackupCard({
   }>({ loaded: false, total: 0, unavailable: 0 })
 
   const onSummaryChangeRef = React.useRef(onSummaryChange)
-  onSummaryChangeRef.current = onSummaryChange
+  React.useLayoutEffect(() => { onSummaryChangeRef.current = onSummaryChange })
   const hasFolderEntry = Boolean(onOpenLocalFolders)
 
   React.useEffect(() => {

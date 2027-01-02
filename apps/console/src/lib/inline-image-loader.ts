@@ -82,7 +82,7 @@ export async function peekCachedOriginal(
     return memHit
   }
 
-  let persistentParts: unknown[] | null = null
+  let persistentParts: unknown[] | null
   const isGenerated = Boolean(
     owner.group && /\.rcodex\/generated-images\//i.test(decodeURIComponent(href))
   )

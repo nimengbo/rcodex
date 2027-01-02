@@ -296,6 +296,65 @@ void main() {
     HttpOverrides.global = previousOverrides;
   });
 
+  for (final multi in [true, false]) {
+    testWidgets('窄屏长群名箭头与切换回顶手势 multi=$multi', (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const name = '长群名协作群研发交互设计与系统测试团队';
+      var switches = 0, tops = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: multi
+              ? AppThemeFactory.warmCharcoal()
+              : AppThemeFactory.warmPaper(),
+          home: Scaffold(
+            appBar: BotGroupDetailAppBar(
+              group: BotGroupModel.fromJson({'id': 'g', 'name': name}),
+              onOpenMembers: () {},
+              onResetContext: () {},
+              onEditGroup: () {},
+              onDeleteGroup: () {},
+              onSwitch: multi ? () => switches++ : null,
+              onScrollToTop: () => tops++,
+            ),
+          ),
+        ),
+      );
+      final title = find.byKey(
+        const ValueKey('botgroup-app-bar-scroll-target'),
+      );
+      final arrow = find.descendant(
+        of: title,
+        matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
+      );
+      expect(arrow, multi ? findsOneWidget : findsNothing);
+      expect(tester.getSize(title).height, greaterThanOrEqualTo(48));
+      if (multi) {
+        expect(
+          tester.getRect(arrow).right,
+          lessThan(tester.getRect(title).right),
+        );
+        expect(
+          tester.getRect(arrow).left,
+          greaterThan(tester.getRect(find.text(name)).right),
+        );
+      }
+      await tester.tap(title);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(switches, multi ? 1 : 0);
+      if (multi) {
+        await tester.tap(title);
+        await tester.pump(const Duration(milliseconds: 80));
+        await tester.tap(title);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(switches, 1);
+      }
+      expect(tops, 1);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   test('BotGroupMessageModel 与 BotGroupDirectoryListingModel 反序列化', () {
     final msg = BotGroupMessageModel.fromJson({
       'seq': 7,

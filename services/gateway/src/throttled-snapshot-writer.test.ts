@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ThrottledSnapshotWriter } from "./throttled-snapshot-writer.js";
+import { ThrottledSnapshotWriter } from "./test-support/throttled-snapshot-writer.test.js";
 
 function createHarness() {
   const written: number[] = [];

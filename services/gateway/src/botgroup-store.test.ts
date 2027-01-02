@@ -471,9 +471,9 @@ test("BotGroupStore 多卡 pendingAsks 有界上限(100)、原子结算幂等、
   }
 });
 
-test("协作群默认全局并发 8，提及和委派各限 6 人，保留手动并发上限", () => {
+test("协作群默认全局并发 8，提及限 6 人、委派限 5 人，保留手动并发上限", () => {
   assert.equal(parseGlobalSettings(undefined).maxGlobalConcurrency, 8);
   assert.equal(parseGlobalSettings({ maxGlobalConcurrency: 4 }).maxGlobalConcurrency, 4);
   assert.equal(BOTGROUP_MAX_MENTIONS_PER_TURN, 6);
-  assert.equal(BOTGROUP_MAX_DELEGATES_PER_TURN, 6);
+  assert.equal(BOTGROUP_MAX_DELEGATES_PER_TURN, 5);
 });

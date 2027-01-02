@@ -103,9 +103,9 @@ export function useOfficeAttachments(maxCount = 10) {
   const [dragging, setDragging] = React.useState(false)
   const fileInputRef = React.useRef<HTMLInputElement | null>(null)
   const itemsRef = React.useRef<OfficePendingAttachment[]>(items)
-  itemsRef.current = items
+  React.useLayoutEffect(() => { itemsRef.current = items })
   const loadingItemsRef = React.useRef<OfficePendingMentionDownload[]>(loadingItems)
-  loadingItemsRef.current = loadingItems
+  React.useLayoutEffect(() => { loadingItemsRef.current = loadingItems })
 
   React.useEffect(() => {
     return () => {

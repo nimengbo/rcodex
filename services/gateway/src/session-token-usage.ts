@@ -78,7 +78,8 @@ export class SessionTokenUsageStore {
   private readonly sessions = new Map<string, SessionTokenUsageSnapshot>();
   private updatedAt: string | undefined;
 
-  constructor(seed?: SessionTokenUsageStoreSnapshot) {
+  constructor(seed?: SessionTokenUsageStoreSnapshot,
+    private readonly onChange?: (id: string, snapshot: SessionTokenUsageSnapshot | undefined, updatedAt?: string) => void) {
     for (const [sessionId, session] of Object.entries(seed?.sessions ?? {})) {
       if (!session || typeof session !== "object") {
         continue;
@@ -96,6 +97,7 @@ export class SessionTokenUsageStore {
 
     this.sessions.set(usage.sessionId, this.nextSnapshot(usage));
     this.updatedAt = usage.updatedAt;
+    this.onChange?.(usage.sessionId, this.sessions.get(usage.sessionId), this.updatedAt);
     return true;
   }
 
@@ -106,6 +108,7 @@ export class SessionTokenUsageStore {
   upsertSession(sessionId: string, snapshot: SessionTokenUsageSnapshot): void {
     this.sessions.set(sessionId, normalizeSnapshot(snapshot));
     this.updatedAt = snapshot.updatedAt;
+    this.onChange?.(sessionId, this.sessions.get(sessionId), this.updatedAt);
   }
 
   clearLegacyClaudeContext(sessions: Iterable<{ id: string; provider?: string }>): number {
@@ -115,6 +118,7 @@ export class SessionTokenUsageStore {
       if (session.provider !== "claude-code" || !snapshot || snapshot.contextUsageVersion === 1) continue;
       this.sessions.set(session.id, { ...snapshot, lastEventTokens: 0,
         modelContextWindow: 0, contextUsageVersion: 1 });
+      this.onChange?.(session.id, this.sessions.get(session.id), this.updatedAt);
       cleared++;
     }
     return cleared;
@@ -135,13 +139,14 @@ export class SessionTokenUsageStore {
         modelContextWindow: 0,
         acpContextVersion: 1,
       });
+      this.onChange?.(session.id, this.sessions.get(session.id), this.updatedAt);
       cleared++;
     }
     return cleared;
   }
 
   deleteSession(sessionId: string): void {
-    this.sessions.delete(sessionId);
+    if (this.sessions.delete(sessionId)) this.onChange?.(sessionId, undefined, this.updatedAt);
   }
 
   toSnapshot(): SessionTokenUsageStoreSnapshot {

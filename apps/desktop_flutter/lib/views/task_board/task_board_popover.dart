@@ -2,20 +2,13 @@ part of 'task_board_view.dart';
 
 extension _BoardPopover on _BoardState {
   Widget details(BoxConstraints bounds) {
-    final inset = math.min(8.0, bounds.biggest.shortestSide / 2);
-    final width = math.min(376.0, bounds.maxWidth - inset * 2);
-    final height = math.min(500.0, bounds.maxHeight - inset * 2);
+    final width = math.min(376.0, bounds.maxWidth - 16);
+    final height = math.min(500.0, bounds.maxHeight - 16);
     final task = selected;
     final item = step;
     return Positioned(
-      left: anchor.dx.clamp(
-        inset,
-        math.max(inset, bounds.maxWidth - width - inset),
-      ),
-      top: anchor.dy.clamp(
-        inset,
-        math.max(inset, bounds.maxHeight - height - inset),
-      ),
+      left: anchor.dx.clamp(8, bounds.maxWidth - width - 8),
+      top: anchor.dy.clamp(8, bounds.maxHeight - height - 8),
       width: width,
       child: TapRegion(
         onTapOutside: (_) => update(closeDetails),

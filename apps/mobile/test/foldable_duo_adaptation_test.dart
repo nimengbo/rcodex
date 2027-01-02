@@ -1,3 +1,4 @@
+import 'package:remote_vibecoding_mobile/di/service_registry.dart';
 import 'dart:io';
 import 'package:remote_vibecoding_mobile/models/session_attachment.dart';
 import 'package:flutter/services.dart';
@@ -35,6 +36,14 @@ const hinge = DisplayFeature(
 );
 
 void main() {
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    await ServiceRegistry.appAppearanceSettings.saveWideSplitSidebarEnabled(true);
+  });
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('com.llfbandit.record/messages'), (_) async => null);
+  });
   test('连续窗口断点与默认侧栏宽', () {
     AppWindowLayout window(double width) => AppWindowLayout(Size(width, 800));
     expect(window(320).isUltraCompact, isTrue);
@@ -215,7 +224,7 @@ void main() {
                 t
                     .getSize(find.byKey(const ValueKey('session-side-rail')))
                     .width,
-                dx < 0 ? 220 : 420,
+                dx < 0 ? 248 : 420,
               );
             }
             t.view.resetPadding();
@@ -306,8 +315,8 @@ void main() {
         ),
       ),
     );
-    expect(t.getRect(find.text('列表')).right, equals(272));
-    expect(t.getRect(find.byType(AppReadingPane)).left, equals(272));
+    expect(t.getRect(find.text('列表')).right, equals(300));
+    expect(t.getRect(find.byType(AppReadingPane)).left, equals(300));
     for (final left in [false, true]) {
       final source = t.element(find.text(left ? '列表' : '正文'));
       for (final sheet in [false, true]) {
@@ -408,12 +417,12 @@ void main() {
       (160.0, 4),
       (320.0, 4),
       (360.0, 2),
-      (480.0, 1),
+      (480.0, 2),
     ]) {
       t.view.viewInsets = FakeViewPadding(bottom: inset);
       await t.pumpAndSettle();
       expect(t.widget<TextField>(find.byType(TextField)).maxLines, lines);
-      if (lines == 1) {
+      if (inset == 480) {
         expect(
           t.getSize(find.byType(FloatingDockMeasurer)).height,
           lessThanOrEqualTo(110),

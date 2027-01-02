@@ -1,3 +1,4 @@
+import { waitForTestState } from "./test-support/wait.test.js";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import http from "node:http";
@@ -271,7 +272,7 @@ test("bridge: 路由前置门禁、异步派发、WS 零正文广播与停止优
     assert.equal(out.statusCode, 202);
     assert.equal(out.headers["cache-control"], "no-store");
 
-    await new Promise((r) => setTimeout(r, 20));
+    await waitForTestState(() => events.some(e => (e.payload as { status: string }).status === "accepted"));
     assert.equal(appendCalls.length, 1);
     assert.equal(appendCalls[0]?.text, "补充要求");
     assert.ok(events.length >= 2);
@@ -578,7 +579,7 @@ test("bridge steerViaActiveInput: 异步不阻塞返回 steered，并覆盖附�
     assert.equal(listedBefore.items[0]?.status, "sending");
 
     resolveSlowAppend({ outcome: "accepted" });
-    await new Promise((r) => setTimeout(r, 20));
+    await waitForTestState(() => events.some(e => (e.payload as { status: string }).status === "accepted"));
     const listedAfter = await store.listInputs({ taskId, principalId: "owner" });
     assert.equal(listedAfter.items[0]?.status, "accepted");
     assert.ok(events.every((e) => e.type === "task_input_status" && !("text" in (e.payload as Record<string, unknown>))));

@@ -567,19 +567,17 @@ class _DesktopBotGroupComposerState extends State<DesktopBotGroupComposer> {
                   controller: _mentionPortal,
                   overlayChildBuilder: (overlayContext) {
                     if (candidates.isEmpty) return const SizedBox.shrink();
-                    // 只固定原点，避免 Overlay 的全屏紧约束扩大浮层绘制范围。
-                    return Positioned(
-                      left: 0,
-                      top: 0,
-                      child: CompositedTransformFollower(
-                        link: _composerLayerLink,
-                        showWhenUnlinked: false,
-                        targetAnchor: Alignment.topLeft,
-                        followerAnchor: Alignment.bottomLeft,
-                        offset: const Offset(0, -6),
+                    return CompositedTransformFollower(
+                      link: _composerLayerLink,
+                      showWhenUnlinked: false,
+                      targetAnchor: Alignment.topLeft,
+                      followerAnchor: Alignment.bottomLeft,
+                      offset: const Offset(0, -6),
+                      child: Align(
+                        alignment: Alignment.bottomLeft,
                         child: TextFieldTapRegion(
                           child: Material(
-                            type: MaterialType.transparency,
+                            color: Colors.transparent,
                             child: _buildMentionPopover(
                               tokens,
                               candidates,

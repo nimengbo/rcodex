@@ -229,19 +229,19 @@ void main() {
             ? AppThemeFactory.warmCharcoal()
             : AppThemeFactory.warmPaper();
         final tokens = theme.extension<AppThemeTokens>()!;
-        final cardColor = !dark
-            ? tokens.surface
-            : tokens.surfaceRaised != tokens.surface
-            ? tokens.surfaceRaised
-            : Color.lerp(tokens.surface, tokens.textPrimary, .04)!;
+        final outer = tester.widget<DecoratedBox>(
+          find.descendant(of: card, matching: find.byType(DecoratedBox)).first,
+        ).decoration as BoxDecoration;
+        expect(outer.color, tokens.surface);
+        expect(outer.border?.top.width, dark ? .5 : null);
         final regularPill = tester.widget<Container>(find.byKey(rankPillKey));
         final regularDeco = regularPill.decoration! as BoxDecoration;
         expect(regularDeco.border, isNull);
         expect(
           regularDeco.color,
           dark
-              ? Color.lerp(cardColor, tokens.primary, 0.13)
-              : tokens.primarySoft,
+              ? Color.lerp(tokens.surface, tokens.brandAccentText, 0.13)
+              : tokens.brandAccentSoft,
         );
 
         // 双区物理隔离：点击上区不触发下区，点击下区不触发上区。
@@ -270,7 +270,7 @@ void main() {
           dark
               ? Color.alphaBlend(
                   tokens.warning.withValues(alpha: 0.16),
-                  cardColor,
+                  tokens.surface,
                 )
               : tokens.warning.withValues(alpha: 0.12),
         );

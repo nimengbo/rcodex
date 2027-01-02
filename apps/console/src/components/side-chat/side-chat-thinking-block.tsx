@@ -84,11 +84,12 @@ export function SideChatThinkingBlock({ turn }: SideChatThinkingBlockProps) {
     autoScrollRef.current = distFromBottom < 24
   }, [])
 
+  const [mountedAt] = React.useState(Date.now)
   const startBaseMs = React.useMemo(() => {
     const raw = turn.reasoningStartedAt || turn.startedAt || turn.createdAt
     const parsed = raw ? Date.parse(raw) : Number.NaN
-    return Number.isFinite(parsed) ? parsed : Date.now()
-  }, [turn.createdAt, turn.reasoningStartedAt, turn.startedAt])
+    return Number.isFinite(parsed) ? parsed : mountedAt
+  }, [mountedAt, turn.createdAt, turn.reasoningStartedAt, turn.startedAt])
 
   const elapsedMs =
     turn.reasoningDurationMs !== undefined

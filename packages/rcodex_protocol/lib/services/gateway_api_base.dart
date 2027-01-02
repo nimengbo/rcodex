@@ -26,11 +26,8 @@ abstract class _GatewayApiBase {
     this.environment = const GatewayApiEnvironment(),
     Duration? requestTimeout,
     Duration? sessionStartupTimeout,
-    Duration? botGroupSendTimeout,
     this.sessionImportPollInterval = const Duration(milliseconds: 500),
   }) : requestTimeout = requestTimeout ?? const Duration(seconds: 12),
-       botGroupSendTimeout =
-           botGroupSendTimeout ?? requestTimeout ?? const Duration(seconds: 60),
        sessionStartupTimeout =
            sessionStartupTimeout ??
            requestTimeout ??
@@ -49,8 +46,6 @@ abstract class _GatewayApiBase {
   // Gateway 启动默认允许 60 秒，提交单独留出传输余量；普通读取不延长。
   // 显式通用超时继续作为启动超时的回退，兼容测试和调用方已有配置。
   final Duration sessionStartupTimeout;
-  // 群消息写入要等待模型选定接收成员，普通查询仍走 requestTimeout。
-  final Duration botGroupSendTimeout;
   final Duration sessionImportPollInterval;
 
   GatewayConnectionPathSink? get _pathTracker =>
@@ -74,6 +69,7 @@ abstract class _GatewayApiBase {
     String path, {
     Map<String, String>? queryParameters,
     bool persist = false,
+    Duration? timeout,
     bool retryPrimaryOnFailure = true,
   }) async {
     final normalizedQuery = queryParameters == null || queryParameters.isEmpty
@@ -106,7 +102,7 @@ abstract class _GatewayApiBase {
           'If-None-Match': cached.etag,
       };
       return _gatewayHttpClient.get(uri, headers: headers);
-    }, retryPrimaryOnFailure: retryPrimaryOnFailure);
+    }, retryPrimaryOnFailure: retryPrimaryOnFailure, timeout: timeout);
     if (response.statusCode == 304 && cached != null) {
       final mergedHeaders = <String, String>{
         'content-type': 'application/json; charset=utf-8',

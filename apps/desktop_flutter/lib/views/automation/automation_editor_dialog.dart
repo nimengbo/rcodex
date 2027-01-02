@@ -395,6 +395,7 @@ final class _AutomationEditorDialogState extends State<_AutomationEditorDialog> 
                               borderRadius: BorderRadius.circular(
                                 DesktopRadius.md,
                               ),
+                              border: Border.all(color: danger.border),
                             ),
                             child: Text(
                               _errorText!,
@@ -833,8 +834,11 @@ final class _ChannelMultiChip extends StatelessWidget {
           height: 26,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
-            color: selected ? tokens.secondary : tokens.surfaceWell,
+            color: selected ? tokens.secondary : tokens.card,
             borderRadius: BorderRadius.circular(DesktopRadius.md),
+            border: Border.all(
+              color: selected ? tokens.borderStrong : tokens.border,
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -965,9 +969,12 @@ final class _PopoverSelect<T> extends StatelessWidget {
           child: Container(
             height: 32,
             padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: tokens.surfaceDecoration(
-              open ? DesktopElevation.inputFocus : DesktopElevation.input,
-              radius: DesktopRadius.md,
+            decoration: BoxDecoration(
+              color: tokens.card,
+              borderRadius: BorderRadius.circular(DesktopRadius.md),
+              border: Border.all(
+                color: open ? tokens.borderStrong : tokens.border,
+              ),
             ),
             child: Row(
               children: [

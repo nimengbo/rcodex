@@ -163,7 +163,9 @@ test("持久化合批读回、删除顺序、终态上限与未完成保护", as
   assert.equal(reloaded.loadNotificationOutbox().length, 501);
   assert.equal(reloaded.loadNotificationOutbox()[1]?.id, "10");
   assert.deepEqual(await fs.readdir(path.join(dataDir, "approvals")), []);
-  assert.doesNotMatch(await fs.readFile(path.join(dataDir, "schedule-runs.json"), "utf8"), /\n/);
+  await assert.rejects(fs.access(path.join(dataDir, "schedule-runs.json")));
+  await reloaded.close();
+  await db.close();
 });
 
 test("存储接口要求用户鉴权，校验方法、请求体、策略及刷新参数", async (t) => {

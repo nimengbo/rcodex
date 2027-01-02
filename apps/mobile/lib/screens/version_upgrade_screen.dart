@@ -467,7 +467,7 @@ class _VersionUpgradeScreenState extends State<VersionUpgradeScreen>
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 20),
           child: Text(
-            '© 2026 rCodex · AGPL-3.0',
+            context.tr('© 2026 rCodex · AGPL-3.0'),
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
               color: context.appThemeTokens.textMuted,

@@ -23,7 +23,7 @@ type Options = {
 }
 
 export function useBotGroupHistory(options: Options) {
-  const { groupId, latest, rows, older, silent, setRows, setMore, merge } =
+  const { groupId, latest: latestRef, rows, older, silent, setRows, setMore, merge } =
     options
   const newer = useRequestEpoch()
   const mode = React.useRef<"live" | "detached">("live")
@@ -61,7 +61,7 @@ export function useBotGroupHistory(options: Options) {
     const wasLive = mode.current === "live"
     const keepLive = joined && wasLive
     const history =
-      !keepLive && (tail < Math.max(latest.current, tip) || hasNewer === true)
+      !keepLive && (tail < Math.max(latestRef.current, tip) || hasNewer === true)
     setRows((prev) => (joined ? merge(prev, page) : page))
     setMore((prev) =>
       joined
@@ -70,12 +70,12 @@ export function useBotGroupHistory(options: Options) {
     )
     if (history) {
       mode.current = "detached"
-      latest.current = Math.max(latest.current, tip)
+      latestRef.current = Math.max(latestRef.current, tip)
       setDetached(true)
       if (wasLive) setUnread(0)
     } else {
       reset()
-      latest.current = joined ? Math.max(latest.current, tail) : tail
+      latestRef.current = joined ? Math.max(latestRef.current, tail) : tail
       // 被取消的增量可能恰好包含新消息，按实际窗口尾部补拉。
       options.sync()
     }
@@ -94,14 +94,14 @@ export function useBotGroupHistory(options: Options) {
       })
       if (!req.isCurrent() || (page.group && page.group.id !== groupId)) return
       const tail = page.messages.at(-1)?.seq ?? afterSeq
-      const tip = Math.max(latest.current, page.latestSeq ?? 0)
+      const tip = Math.max(latestRef.current, page.latestSeq ?? 0)
       if (tail <= afterSeq && (page.hasMoreNewer || tail < tip))
         throw new Error()
       options.suspend()
       setRows((prev) => merge(prev, page.messages))
       if (!page.hasMoreNewer && tail >= tip) {
         silent.cancel()
-        latest.current = tail
+        latestRef.current = tail
         reset()
         options.sync()
       }

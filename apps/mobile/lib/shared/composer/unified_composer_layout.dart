@@ -41,7 +41,10 @@ extension _ComposerLayout on _UnifiedChatComposerShellState {
     final width = AppPaneMetricsScope.widthOf(context);
     final height = AppViewportHeight.of(context);
     final compact = width <= 380 || height < 460;
-    final margin = width < 360 ? 10.0 : AppLayoutTokens.spaceLg;
+    // 极窄屏四个操作键并列时，保留至少 110dp 的文本编辑宽度。
+    final margin = width <= 320 && _effectiveVoiceController != null
+        ? 6.0
+        : width < 360 ? 10.0 : AppLayoutTokens.spaceLg;
     final singleLineHeight = _resolveSingleLineHeight(
       context,
       compact: compact,

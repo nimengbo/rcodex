@@ -1,3 +1,4 @@
+import { internalTree } from "./test-support/distribution.test.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
@@ -55,7 +56,7 @@ test("构建印章解析与启动期内存冻结（改写磁盘不影响已加�
     );
     assert.equal(frozen.shortCommit, "18ae4411");
   } finally {
-    await fs.rm(distDir, { recursive: true, force: true });
+    await fs.rm(distDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -221,13 +222,14 @@ test("deploy-pending.json 消费、推进 Ops lastSeenSeq、防重放单次只�
     assert.equal(expiredRes.reason, "expired");
     assert.equal(await readDeployPending(dataDir), null);
 
-    bgService.dispose();
+    await bgService.dispose();
   } finally {
-    await fs.rm(dataDir, { recursive: true, force: true });
-    await fs.rm(repoDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
+    await fs.rm(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
+if (internalTree) {
 test("gateway_service.sh check-idempotent 与 restart --async 同 Commit 快速幂等短路", async () => {
   const repoDir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-sh-repo-"));
   const dataDir = path.join(repoDir, "services", "gateway", "data");
@@ -310,7 +312,7 @@ test("gateway_service.sh check-idempotent 与 restart --async 同 Commit 快速�
     assert.match(lockShort.stdout, /DEPLOY_IN_PROGRESS/);
   } finally {
     await new Promise<void>((resolve) => mockServer.close(() => resolve()));
-    await fs.rm(repoDir, { recursive: true, force: true });
+    await fs.rm(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -450,13 +452,14 @@ test("gateway_service.sh 在隔离 HOME 下回退 getent passwd 宿主目录定�
       `${customHome}|${customHome}|${customHome}/.rcodex/gateway/gateway.env|19888`,
     );
   } finally {
-    await fs.rm(tmpDir, { recursive: true, force: true });
+    await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
+}
 test("验收链按创建时上限接力，自动路由与显式委派一致，普通群聊独立", async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-verify-hops-"));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 }));
   const settings = new AcpRuntimeSettingsStore(path.join(dir, "runtime.json"));
   const taskBotStore = new TaskBotStore(dir);
   const store = new BotGroupStore(dir);
@@ -545,7 +548,7 @@ test("验收链按创建时上限接力，自动路由与显式委派一致，�
 
 test("enforced 模式计划内重启自动结案原发布任务，同时保留并发无关任务与多分支中断保护", async (t) => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-deploy-settle-"));
-  t.after(async () => { await fs.rm(tmpDir, { recursive: true, force: true }); });
+  t.after(async () => { await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 }); });
   const store = new BotGroupStore(path.join(tmpDir, "botgroups"));
   const taskBotStore = new TaskBotStore(path.join(tmpDir, "taskbots"));
   await taskBotStore.ensureRoot();
@@ -669,7 +672,7 @@ test("enforced 模式计划内重启自动结案原发布任务，同时保留�
 test("计划内自重启 SIGTERM 竞态：停机不弹红字不落 failed，极端已落 failed 仅按重启中断元数据安全收敛", async (t) => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-sigterm-race-"));
   t.after(async () => {
-    await fs.rm(tmpDir, { recursive: true, force: true });
+    await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   });
   const store = new BotGroupStore(tmpDir);
   const taskBotStore = new TaskBotStore(tmpDir);
@@ -967,7 +970,7 @@ test("计划内自重启 SIGTERM 竞态：停机不弹红字不落 failed，极�
 test("A2 路由：POST /botgroups/:id/tasks/settle-interrupted 鉴权、参数校验、409 冲突、200 结案不删消息", async (t) => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-a2-route-"));
   t.after(async () => {
-    await fs.rm(tmpDir, { recursive: true, force: true });
+    await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   });
   const store = new BotGroupStore(tmpDir);
   const taskBotStore = new TaskBotStore(tmpDir);

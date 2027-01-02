@@ -79,7 +79,9 @@ test("GatewayPersistence 分文件保存调度数据", async () => {
     assert.deepEqual(persistence.loadNotificationOutbox(), []);
     await persistence.flushPendingWrites();
     assert.ok(fs.existsSync(path.join(directory, "schedules.json")));
-    assert.ok(fs.existsSync(path.join(directory, "schedule-runs.json")));
+    await persistence.close();
+    assert.ok(fs.existsSync(path.join(directory, "schedules.sqlite")));
+    assert.ok(!fs.existsSync(path.join(directory, "schedule-runs.json")));
   });
 });
 

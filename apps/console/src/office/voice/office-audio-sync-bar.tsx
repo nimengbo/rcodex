@@ -112,16 +112,17 @@ export function OfficeAudioSyncBar({
   const degradedNoticeShownRef = React.useRef(false)
 
   const speedValue = OFFICE_TTS_SPEEDS[speedIdx] ?? 1
+  const playSegmentRef = React.useRef<(index: number) => Promise<void>>(async () => {})
   const pointsRef = React.useRef(points)
-  pointsRef.current = points
+  React.useLayoutEffect(() => { pointsRef.current = points })
   const speedRef = React.useRef(speedValue)
-  speedRef.current = speedValue
+  React.useLayoutEffect(() => { speedRef.current = speedValue })
   const ttsReadyRef = React.useRef(ttsReady)
-  ttsReadyRef.current = ttsReady
+  React.useLayoutEffect(() => { ttsReadyRef.current = ttsReady })
   const defaultSpeedRef = React.useRef(voiceCfg?.speed)
-  defaultSpeedRef.current = voiceCfg?.speed
+  React.useLayoutEffect(() => { defaultSpeedRef.current = voiceCfg?.speed })
   const localVoiceUriRef = React.useRef(localVoiceUri)
-  localVoiceUriRef.current = localVoiceUri
+  React.useLayoutEffect(() => { localVoiceUriRef.current = localVoiceUri })
 
   const activeCloudVoiceLabel = React.useMemo(() => {
     const vid = (voiceCfg?.voiceId ?? "").trim()
@@ -324,8 +325,7 @@ export function OfficeAudioSyncBar({
     [ensureCloudSegmentAudio, speakWithBrowserFallback]
   )
 
-  const playSegmentRef = React.useRef(playSegment)
-  playSegmentRef.current = playSegment
+  React.useLayoutEffect(() => { playSegmentRef.current = playSegment })
 
   // 切换播报条目或卸载：清理旧音频与 ObjectURL；用户显式点「朗读」(autoStart=true) 一点即播
   React.useEffect(() => {

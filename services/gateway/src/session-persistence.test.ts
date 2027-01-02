@@ -23,7 +23,7 @@ function session(revision: number): RemoteSession {
   };
 }
 
-test("GatewayPersistence 合并保存 sessions.json 并保持原数组格式", async () => {
+test("GatewayPersistence 合并保存会话并保持原数组格式", async () => {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-session-persistence-"));
   try {
     const persistence = new GatewayPersistence(tempDir);
@@ -32,13 +32,15 @@ test("GatewayPersistence 合并保存 sessions.json 并保持原数组格式", a
     }
     await persistence.flushSessions();
 
-    const filePath = path.join(tempDir, "sessions.json");
-    const raw = await fs.readFile(filePath, "utf8");
-    const parsed = JSON.parse(raw) as RemoteSession[];
+    await persistence.close();
+    await fs.access(path.join(tempDir, "sessions.sqlite"));
+    await assert.rejects(fs.access(path.join(tempDir, "sessions.json")));
+    const reloaded = new GatewayPersistence(tempDir);
+    const parsed = reloaded.loadSessions();
     assert.equal(Array.isArray(parsed), true);
     assert.equal(parsed.length, 1);
     assert.equal(parsed[0]?.title, "revision-100");
-    assert.equal(new GatewayPersistence(tempDir).loadSessions()[0]?.title, "revision-100");
+    await reloaded.close();
     assert.deepEqual(
       (await fs.readdir(tempDir)).filter((name) => name.endsWith(".tmp")),
       [],
@@ -140,7 +142,7 @@ test("GatewayPersistence 按会话持久化驾驶舱、索引和独立 diff", as
   }
 });
 
-test("sessions.json 2s 合并节流、flush 保数据及 30 天冷归档跳过受保护引用会话", async () => {
+test("sessions.sqlite 2s 合并节流、flush 保数据及 30 天冷归档跳过受保护引用会话", async () => {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-session-archive-"));
   try {
     const nowMs = Date.parse("2026-12-24T12:00:00.000Z");
@@ -171,7 +173,7 @@ test("sessions.json 2s 合并节流、flush 保数据及 30 天冷归档跳过�
     // 节流验证：连续 save 后在 500ms 窗口内尚未落盘，flush 后一次性写最新状态
     persistence.saveSessions(allSessions);
     persistence.saveSessions(allSessions);
-    await assert.rejects(fs.access(path.join(tempDir, "sessions.json")));
+    assert.deepEqual(persistence.loadSessions(), []);
     await persistence.flushSessions();
     assert.equal(persistence.loadSessions().length, 5);
 

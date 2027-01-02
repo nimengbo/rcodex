@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -12,6 +13,10 @@ import 'package:remote_vibecoding_mobile/widgets/approval_bottom_sheet.dart';
 class _LocalHttp extends HttpOverrides {}
 
 void main() {
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('com.llfbandit.record/messages'), (_) async => null);
+  });
   testWidgets('同名审批分开路由，关闭无操作，失败可重试，长命令可展开', (t) async {
     t.view.physicalSize = const Size(320, 730);
     t.view.devicePixelRatio = 1;

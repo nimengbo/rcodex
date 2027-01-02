@@ -1,3 +1,4 @@
+import '../../../../l10n/app_text.dart';
 import 'package:rcodex_protocol/models/leaderboard_board.dart';
 import 'package:rcodex_protocol/models/leaderboard_honors.dart';
 import 'package:rcodex_protocol/models/leaderboard_settings.dart';
@@ -372,7 +373,7 @@ class LeaderboardDemoFixtures {
           stages: stages(2),
         ),
       ],
-      challengeBadges: const <LeaderboardChallengeBadgeModel>[
+      challengeBadges: <LeaderboardChallengeBadgeModel>[
         LeaderboardChallengeBadgeModel(
           id: 'challenge_efficiency_prodigy',
           name: '效率奇才',
@@ -402,7 +403,7 @@ class LeaderboardDemoFixtures {
             current: 7,
             target: 7,
             ratio: 1,
-            label: '7 / 7 天',
+            label: AppText.current('7 / 7 天'),
           ),
         ),
         LeaderboardChallengeBadgeModel(
@@ -417,7 +418,7 @@ class LeaderboardDemoFixtures {
             current: 1,
             target: 3,
             ratio: 0.33,
-            label: '1 / 3 天',
+            label: AppText.current('1 / 3 天'),
           ),
         ),
         LeaderboardChallengeBadgeModel(
@@ -447,7 +448,7 @@ class LeaderboardDemoFixtures {
             current: 5,
             target: 8,
             ratio: 0.625,
-            label: '5 / 8 时段',
+            label: AppText.current('5 / 8 时段'),
           ),
         ),
         LeaderboardChallengeBadgeModel(

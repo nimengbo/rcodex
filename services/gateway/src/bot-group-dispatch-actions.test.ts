@@ -463,9 +463,10 @@ test("单聊→协作群投放全链路：待确认卡片状态机（不自动�
   });
   attachGroupDispatchBridge(taskBotService, botGroupService);
   t.after(async () => {
-    botGroupService.dispose();
+    await botGroupService.waitForIdle();
+    await botGroupService.dispose();
     taskBotService.close();
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   });
 
   await botStore.createBot({ id: "solo-pm", name: "产品策划小助手", workspacePath: workspaceDir });
@@ -995,7 +996,7 @@ test("派单原线程自动回传、禁止循环、手动重试与保守排队",
   service.taskCallbacks.protect = (...args) => bot.protectGroupCallback(...args);
   t.after(async () => {
     await service.waitForIdle();
-    service.dispose();
+    await service.dispose();
     bot.close();
     await fs.rm(root, { recursive: true, force: true });
   });
@@ -1180,7 +1181,7 @@ test("白名单自动派单到真实协作群，回传唤醒的动作块不再�
   service.taskCallbacks.protect = (...args) => bot.protectGroupCallback(...args);
   t.after(async () => {
     await service.waitForIdle();
-    service.dispose();
+    await service.dispose();
     bot.close();
     await fs.rm(root, { recursive: true, force: true });
   });
@@ -1212,7 +1213,7 @@ test("T5 受保护回执跨 201 条截尾，确认失败重启只补记，线程
   const service=new BotGroupService({store:groups,taskBotStore:store,sessions});
   t.after(async()=>{
     await service.waitForIdle();
-    service.dispose();
+    await service.dispose();
     bot.close();
     await fs.rm(root,{recursive:true,force:true,maxRetries:3});
   });

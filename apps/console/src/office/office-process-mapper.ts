@@ -55,7 +55,7 @@ export function sanitizeOfficeProcessText(raw?: string, maxLen = OFFICE_PROCESS_
   const cleaned = input
     // 去除 JSON 对象/数组片段
     .replace(/\{[^{}]{0,400}\}/g, " ")
-    .replace(/\[[^\[\]]{0,200}\]/g, " ")
+    .replace(/\[[^[\]]{0,200}\]/g, " ")
     // 去除 Windows / Unix 绝对路径
     .replace(/[A-Za-z]:\\(?:[^\s\\]+\\)*[^\s\\]*/g, " ")
     .replace(/(?:^|[\s"'`(])\/(?:[A-Za-z0-9._-]+\/)+[A-Za-z0-9._-]*/g, " ")

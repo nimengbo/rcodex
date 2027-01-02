@@ -1,3 +1,4 @@
+import { tmpdir } from "node:os";
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants, type Stats } from "node:fs";
@@ -73,7 +74,7 @@ async function probe() {
   }))).filter(Boolean);
 }
 
-async function encode(job: Job, input: string, output: string) {
+async function encode(job: Pick<Job, "header" | "width">, input: string, output: string) {
   const until = Date.now() + 5000;
   const format = job.header.mimeType.slice(6);
   const w = String(Math.min(job.width, job.header.width));
@@ -269,4 +270,39 @@ export async function serveImageVariant(
     res.end(req.method === "HEAD" ? undefined : data);
   }
   return true;
+}
+
+// ACP 只转换已读取的快照，限制并发，不向缩略图持久缓存写入附件。
+let inlineEncoders = 0;
+export async function encodeInlineWebp(bytes: Buffer) {
+  const threshold = Number(process.env.RCODEX_ACP_IMAGE_COMPRESS_THRESHOLD_BYTES);
+  if (bytes.length <= (Number.isSafeInteger(threshold) && threshold > 0 ? threshold : 256 * 1024)
+      || inlineEncoders >= 2) return;
+  const header = piImageHeader(bytes);
+  if (!header || header.mimeType === "image/gif" || !header.width || !header.height ||
+      header.width * header.height > 50_000_000 ||
+      (header.mimeType === "image/png" && bytes.includes("acTL")) ||
+      (header.mimeType === "image/webp" && (bytes[20] & 2) && bytes.toString("ascii",12,16) === "VP8X")) return;
+  const width = Math.floor(header.width * Math.min(1, 1280 / Math.max(header.width, header.height)));
+  if (!width) return;
+  inlineEncoders++;
+  let dir: string | undefined;
+  try {
+    dir = await fs.mkdtemp(path.join(tmpdir(), "rcodex-inline-"));
+    const input = path.join(dir, "source." + header.mimeType.slice(6));
+    const output = path.join(dir, "frame.webp");
+    await fs.writeFile(input, bytes, { mode: 0o600 });
+    await encode({ header, width }, input, output);
+    if ((await fs.stat(output)).size >= bytes.length) return;
+    const frame = await fs.readFile(output);
+    const result = piImageHeader(frame);
+    if (result?.mimeType === "image/webp" && Math.max(result.width, result.height) <= 1280) return frame;
+    return undefined;
+  } catch {
+    // 工具缺失、超时或无效图片时保留原内联策略。
+    return;
+  } finally {
+    inlineEncoders--;
+    if (dir) await fs.rm(dir, { recursive: true, force: true }).catch(() => console.warn("[ACP] 临时图片清理失败"));
+  }
 }

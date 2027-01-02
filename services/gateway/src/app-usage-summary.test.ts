@@ -578,3 +578,52 @@ test("App 用量缓存按日重置，32 条 LRU 保留近期命中", async () =>
   assert.equal(cache("today", now), first);
   assert.notEqual(cache("today", new Date(2026, 11, 1)), first);
 });
+
+test("连续活跃跨越 84 天、跨年和夏令时，按本地日回溯，热图指标仍限 84 天", async () => {
+  const { UsageLedgerStore } = await import("./usage-ledger.js");
+  const now = new Date(2026, 3, 10, 14);
+  const hour = (ago: number) => new Date(2026, 3, 10 - ago, 12).toISOString();
+  const buckets = Object.fromEntries(Array.from({ length: 150 }, (_, i) => [hour(i), i < 84 ? 1 : 999]));
+  const store = new UsageLedgerStore({ version: 1, sessions: {}, hourlyBuckets: buckets });
+  store.compactOldBuckets(now);
+  const activity = (ledger: UsageLedgerSnapshot) =>
+    buildAppUsageSummary({ now, period: "today", sessions: [], snapshot: ledger }).dailyActivity!;
+  const result = activity(store.toSnapshot());
+  assert.equal(result.currentStreak, 150);
+  const raw: Record<string, number> = { ...buckets, [hour(-1)]: 50, invalid: 1 };
+  const legacy: UsageLedgerSnapshot = { version: 2, sessions: {}, hourlyBuckets: {}, rawHourlyBuckets: raw };
+  const chart = activity(legacy);
+  assert.equal(chart.currentStreak, 150);
+  assert.equal(chart.days.length, 84);
+  assert.equal(chart.windowDays, 84);
+  assert.equal(chart.activeDays, 84);
+  assert.equal(chart.longestStreak, 84);
+  assert.deepEqual(chart.peakDay, { date: "2026-04-10", tokens: 1 });
+  raw[hour(0)] = 0;
+  assert.equal(activity(legacy).currentStreak, 149);
+  raw[hour(100)] = 0;
+  assert.equal(activity(legacy).currentStreak, 99);
+  raw[hour(1)] = 0;
+  assert.equal(activity(legacy).currentStreak, 0);
+});
+
+test("明细、本机、原始桶、旧桶与按日补录只按日期并集续接，不从会话总数猜测缺日", () => {
+  const now = new Date(2026, 3, 10, 14);
+  const hour = (ago: number) => new Date(2026, 3, 10 - ago, 12).toISOString();
+  const tokens = { totalTokens: 1, inputTokens: 1, cachedInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 };
+  const detailedHourlyBuckets = Object.fromEntries(Array.from({ length: 86 }, (_, i) => [hour(i), { managed: tokens }]));
+  const ledger: UsageLedgerSnapshot = { version: 3, sessions: {}, detailedHourlyBuckets,
+    rawHourlyBuckets: { [hour(0)]: 1, [hour(87)]: 5 }, hourlyBuckets: { [hour(88)]: 2, [hour(91)]: 2 } };
+  const activity = buildAppUsageSummary({
+    now, period: "today", sessions: [], snapshot: ledger,
+    localHistory: [86, 90].map(i => ({ hour: hour(i), session: "local:codex:one", model: "test", ...tokens })),
+    usageHistorySupplement: { version: 1, generatedAt: now.toISOString(), sourceDatabaseSha256: "0".repeat(64),
+      sessions: { old: { rawTokens: 300 } }, daily: {
+        "2026-01-11": { rawTokens: 2, effectiveTokens: 1, sessionCount: 1 },
+        "2026-04-10": { rawTokens: 50, effectiveTokens: 1, sessionCount: 1 },
+      } },
+  }).dailyActivity!;
+  assert.equal(activity.currentStreak, 90);
+  assert.equal(activity.days.at(-1)?.tokens, 1);
+  assert.equal(activity.longestStreak, 84);
+});

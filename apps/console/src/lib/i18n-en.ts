@@ -3060,6 +3060,7 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   // ===== 协作群成员交互流小看板 =====
   "交互流": "Flow",
   "查看最近协作交互流": "View recent collaboration interaction flow",
+  "收起交互流看板": "Collapse interaction flow board",
   "收起交互流 (Esc)": "Collapse interaction flow (Esc)",
   "协作群成员交互流看板": "Group interaction flow board",
   "最近协作轮次": "Recent collaboration rounds",

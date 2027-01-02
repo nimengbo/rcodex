@@ -309,7 +309,7 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
     ? extractPluginFileLinks(item.content, userPlugins)
     : []
 
-  const handleQuoteClick = React.useCallback(() => {
+  const handleQuoteClick = () => {
     if (!onQuoteMessage) return
     const hasImage = Array.isArray(item.attachments)
       ? item.attachments.some((att) => att.kind === "image")
@@ -325,7 +325,7 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
       senderName: isUser ? "我" : assistantLabel,
       excerpt,
     })
-  }, [assistantLabel, isUser, item.attachments, item.content, item.id, item.quoteMessageId, onQuoteMessage])
+  }
 
   return (
     <MessageScrollerItem

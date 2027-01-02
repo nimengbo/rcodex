@@ -1761,6 +1761,9 @@ export class BotGroupDeliveryCoordinator {
         host.activeWorkerTasks.set(targetBotId, batchTaskSummary);
       }
 
+      const watchdog = batch.some(i => i.parallelWaveId && !i.isSynthesis)
+        ? setTimeout(() => console.warn("[群波次] 分支运行超过30分钟", { groupId, targetBotId, batchGenerations }), 30 * 60_000).unref()
+        : undefined;
       try {
         batch[0]?.todo?.started();
         await this.executor({
@@ -1779,6 +1782,19 @@ export class BotGroupDeliveryCoordinator {
           },
         });
       } finally {
+        clearTimeout(watchdog);
+        // 执行器初始化异常或提前退出时兜底，已上报和已取消的波次不重复结算。
+        for (const item of batch) {
+          const id = item.parallelWaveId;
+          if (!id || item.isSynthesis || isGenCancelled(item.generation)) continue;
+          const wave = host.chains.get(item.generation)?.parallelWaves.get(id);
+          if (!wave || wave.synthesized || wave.completedBotIds.has(targetBotId) ||
+              wave.failedBotIds.has(targetBotId) || wave.passedBotIds.has(targetBotId)) continue;
+          console.warn("[群波次] 分支退出未上报", { groupId, targetBotId, waveId: id });
+          this.recordTurnOutcome(groupId, item.generation, targetBotId, {
+            failed: true, hop: item.hop, parallelWaveIds: [id],
+          });
+        }
         host.activeWorkerTasks.delete(targetBotId);
         const finishedGens = [...(host.activeWorkerGenerations.get(targetBotId) ?? batchGenerations)];
         host.activeWorkerGenerations.delete(targetBotId);

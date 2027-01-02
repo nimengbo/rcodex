@@ -42,11 +42,11 @@ export function OfficeBotPicker({
   const rootRef = React.useRef<HTMLDivElement | null>(null)
   const triggerRef = React.useRef<HTMLButtonElement | null>(null)
   const onBotsLoadedRef = React.useRef(onBotsLoaded)
-  onBotsLoadedRef.current = onBotsLoaded
+  React.useLayoutEffect(() => { onBotsLoadedRef.current = onBotsLoaded })
   const onSelectBotIdRef = React.useRef(onSelectBotId)
-  onSelectBotIdRef.current = onSelectBotId
+  React.useLayoutEffect(() => { onSelectBotIdRef.current = onSelectBotId })
   const selectedBotIdRef = React.useRef(selectedBotId)
-  selectedBotIdRef.current = selectedBotId
+  React.useLayoutEffect(() => { selectedBotIdRef.current = selectedBotId })
 
   const loadBots = React.useCallback(async () => {
     try {

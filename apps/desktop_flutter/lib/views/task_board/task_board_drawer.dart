@@ -22,17 +22,17 @@ extension _BoardDrawer on _BoardState {
               DecoratedBox(
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: statusColor(status),
+                  color: tokens.semantic(_tone(status)).base,
                 ),
                 child: const SizedBox.square(dimension: 6),
               ),
               Expanded(child: Text(status.label)),
               Builder(
                 builder: (_) {
-                  final count = filtered
-                      .where((task) => _ColumnKind.of(task) == status)
+                  final count = tasks
+                      .where((task) => task.status == status)
                       .length;
-                  return status == _ColumnKind.attention && count > 0
+                  return status == BoardStatus.attention && count > 0
                       ? DesktopBadge('$count', tone: DesktopTone.warning)
                       : DesktopMetaText('$count');
                 },
@@ -41,9 +41,9 @@ extension _BoardDrawer on _BoardState {
           ),
         ),
         if (!collapsed.contains(status)) ...[
-          for (final task in filtered)
-            if (_ColumnKind.of(task) == status) card(task),
-          if (!filtered.any((task) => _ColumnKind.of(task) == status))
+          for (final task in tasks)
+            if (task.status == status) card(task),
+          if (!tasks.any((task) => task.status == status))
             Padding(
               padding: const EdgeInsets.all(12),
               child: Text(

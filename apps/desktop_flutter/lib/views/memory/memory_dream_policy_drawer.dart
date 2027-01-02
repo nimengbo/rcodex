@@ -1,4 +1,4 @@
-/// 记忆整理策略抽屉（宽 440px 三段式右侧滑出，1:1 对齐 Console memory-dream-policy-drawer.tsx）。
+/// 记忆整理策略抽屉（宽 460px 三段式右侧滑出，1:1 对齐 Console memory-dream-policy-drawer.tsx）。
 /// - 4 组 9 项配置（定时/增量/仅空闲、灰区+自动合并双阈值滑块实时联动预览、最大簇数/模型/预算/保留天数、作用域多选）；
 /// - 吸底「恢复默认」与「保存设置」。
 library;
@@ -165,12 +165,18 @@ class _DreamPolicyDrawerState extends State<DreamPolicyDrawer> {
     return Align(
       alignment: Alignment.centerRight,
       child: Container(
-        width: 440,
+        width: 460,
         height: double.infinity,
-        decoration: tokens.surfaceDecoration(
-          DesktopElevation.l4,
-          radius: 0,
-          color: tokens.canvas,
+        decoration: BoxDecoration(
+          color: tokens.card,
+          border: Border(left: BorderSide(color: tokens.border)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.14),
+              blurRadius: 24,
+              offset: const Offset(-6, 0),
+            ),
+          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -398,16 +404,18 @@ class _DreamPolicyDrawerState extends State<DreamPolicyDrawer> {
                                 borderRadius: BorderRadius.circular(
                                   DesktopRadius.md,
                                 ),
+                                border: Border.all(
+                                  color: _scopes.contains(s.id)
+                                      ? tokens.primary
+                                      : tokens.border,
+                                ),
                               ),
                               child: Text(
                                 s.label,
                                 style: DesktopType.caption.copyWith(
                                   color: _scopes.contains(s.id)
-                                      ? tokens.textPrimary
-                                      : tokens.textSecondary,
-                                  fontWeight: _scopes.contains(s.id)
-                                      ? FontWeight.w600
-                                      : FontWeight.w400,
+                                      ? tokens.primary
+                                      : tokens.textPrimary,
                                 ),
                               ),
                             ),
@@ -418,8 +426,9 @@ class _DreamPolicyDrawerState extends State<DreamPolicyDrawer> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: warning.soft,
+                        color: warning.soft.withValues(alpha: 0.5),
                         borderRadius: BorderRadius.circular(DesktopRadius.md),
+                        border: Border.all(color: warning.border),
                       ),
                       child: Row(
                         children: [

@@ -264,7 +264,7 @@ class _CardState extends State<_Card> {
                 if (r != null &&
                     selected != null &&
                     selected['optionId'] == r['optionId'])
-                  Text("→ ${r['nextTargetName']} · ${r['nextTaskPreview']}"),
+                  Text(context.tr("→ ${r['nextTargetName']} · ${r['nextTaskPreview']}")),
                 FilledButton(
                   onPressed: can && index >= 0
                       ? () => s.submit(n, index)

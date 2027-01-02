@@ -1,4 +1,4 @@
-import { CoalescedJsonWriter } from "./coalesced-json-writer.js";
+import { CoalescedJsonWriter } from "../coalesced-json-writer.js";
 
 export interface ThrottledSnapshotWriterOptions<T> {
   filePath: string;

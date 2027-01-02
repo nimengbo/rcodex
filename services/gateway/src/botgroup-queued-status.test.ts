@@ -114,7 +114,7 @@ test("群摘要、实时通知及审计列表共享槽位和待办队列，启�
   context.after(async () => {
     firstTurn.resolve();
     await service.waitForIdle();
-    service.dispose();
+    await service.dispose();
     await fs.rm(root, { recursive: true, force: true });
   });
   await bots.createBot({ id: "queue-lead", name: "协调员", provider: "claude-code", workspacePath: root });

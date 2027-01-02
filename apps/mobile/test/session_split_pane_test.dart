@@ -1,3 +1,4 @@
+import 'package:remote_vibecoding_mobile/di/service_registry.dart';
 import 'dart:ui'
     show
         DisplayFeature,
@@ -12,6 +13,10 @@ import 'package:remote_vibecoding_mobile/theme/app_theme_factory.dart';
 import 'package:remote_vibecoding_mobile/widgets/session_window_shell.dart';
 
 void main() {
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    await ServiceRegistry.appAppearanceSettings.saveWideSplitSidebarEnabled(true);
+  });
   const key = 'ui.split_side_pane_width';
   final grip = find.byKey(const ValueKey('session-split-grip'));
   final rail = find.byKey(const ValueKey('session-side-rail'));
@@ -66,29 +71,29 @@ void main() {
     expect(t.takeException(), isNull);
   }
 
-  testWidgets('连续屏 700 与 800 默认宽，右栏至少 340，并在折叠后恢复偏好', (t) async {
+  testWidgets('连续屏 700 与 800 默认宽，右栏至少 360，并在折叠后恢复偏好', (t) async {
     await mount(t, width: 700);
-    expect(t.getSize(grip).width, 26);
-    expect(t.getCenter(grip).dx, 256);
+    expect(t.getSize(grip).width, 24);
+    expect(t.getCenter(grip).dx, 300);
     t.view.physicalSize = const Size(800, 900);
     await t.pumpAndSettle();
-    expect(t.getCenter(grip).dx, 272);
-    await drag(t, 88);
+    expect(t.getCenter(grip).dx, 300);
+    await drag(t, 60);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getDouble(key), 360);
     t.view.physicalSize = const Size(640, 800);
     await t.pumpAndSettle();
-    expect(t.getSize(rail).width, 300);
-    expect(t.getSize(find.byType(AppReadingPane)).width, 340);
+    expect(t.getSize(rail).width, 280);
+    expect(t.getSize(find.byType(AppReadingPane)).width, 360);
     expect(prefs.getDouble(key), 360);
-    t.view.physicalSize = const Size(639, 800);
+    t.view.physicalSize = const Size(599, 800);
     await t.pumpAndSettle();
     expect(grip, findsNothing);
     t.view.physicalSize = const Size(800, 900);
     await t.pumpAndSettle();
     expect(t.getSize(rail).width, 360);
     await drag(t, 150);
-    expect(t.getSize(rail).width, 420);
+    expect(t.getSize(rail).width, 440);
   });
   testWidgets('冷启动、阻尼回弹、收起不写宽度、展开与双击清除', (t) async {
     await mount(t, saved: 320, dark: true);
@@ -97,12 +102,12 @@ void main() {
     final finger = await t.startGesture(t.getCenter(grip));
     await finger.moveBy(const Offset(-140, 0));
     await t.pump();
-    expect(t.getCenter(grip).dx, 202);
-    expect(t.getSize(rail).width, 220);
+    expect(t.getCenter(grip).dx, 213);
+    expect(t.getSize(rail).width, 240);
     await finger.up();
     await t.pumpAndSettle();
-    expect(t.getCenter(grip).dx, 220);
-    await drag(t, 100);
+    expect(t.getCenter(grip).dx, 240);
+    await drag(t, 80);
     await drag(t, -170);
     expect(grip, findsNothing);
     expect(rail, findsNothing);
@@ -114,7 +119,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 80));
     await t.tap(grip);
     await t.pumpAndSettle();
-    expect(t.getCenter(grip).dx, 272);
+    expect(t.getCenter(grip).dx, 300);
     expect(prefs.containsKey(key), isFalse);
   });
   testWidgets('纵向滚动穿透热区，读屏步进与拖拽取消', (t) async {
@@ -131,13 +136,13 @@ void main() {
     final node = t.getSemantics(find.bySemanticsLabel('调整侧栏宽度'));
     node.owner!.performAction(node.id, SemanticsAction.increase);
     await t.pumpAndSettle();
-    expect(t.getCenter(grip).dx, 296);
+    expect(t.getCenter(grip).dx, 324);
     final finger = await t.startGesture(t.getCenter(grip));
     await finger.moveBy(const Offset(-160, 0));
     await t.pump();
     await finger.cancel();
     await t.pumpAndSettle();
-    expect(t.getCenter(grip).dx, 296);
+    expect(t.getCenter(grip).dx, 324);
   });
 
   testWidgets('越过阈值可反悔，快速左甩收起，减弱动效立即恢复', (t) async {
@@ -148,8 +153,8 @@ void main() {
     final finger = await t.startGesture(t.getCenter(grip));
     await finger.moveBy(const Offset(-140, 0));
     await t.pump();
-    expect(t.getSize(rail).width, 220);
-    await finger.moveBy(const Offset(118, 0));
+    expect(t.getSize(rail).width, 240);
+    await finger.moveBy(const Offset(90, 0));
     await finger.up();
     await t.pumpAndSettle();
     expect(t.getCenter(grip).dx, 250);

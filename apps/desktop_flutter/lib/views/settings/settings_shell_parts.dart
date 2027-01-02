@@ -132,7 +132,7 @@ final class SettingsRailItem extends StatelessWidget {
       borderRadius: BorderRadius.circular(DesktopRadius.lg),
       onTap: onTap,
       child: Container(
-        height: compact ? 44 : 36,
+        height: compact ? 44 : 34,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         child: Row(
           children: [

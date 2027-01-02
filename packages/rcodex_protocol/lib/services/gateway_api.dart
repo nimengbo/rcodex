@@ -193,7 +193,6 @@ class GatewayApi extends _GatewayApiBase
     super.environment,
     super.requestTimeout,
     super.sessionStartupTimeout,
-    super.botGroupSendTimeout,
     super.sessionImportPollInterval,
   });
 
@@ -208,7 +207,6 @@ class GatewayApi extends _GatewayApiBase
           environment: environment,
           requestTimeout: requestTimeout,
           sessionStartupTimeout: sessionStartupTimeout,
-          botGroupSendTimeout: botGroupSendTimeout,
           sessionImportPollInterval: sessionImportPollInterval,
         );
 }

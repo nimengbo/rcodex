@@ -1328,7 +1328,8 @@ function useStabilizedCapsuleStatus(
   immediate: boolean
 ): { text: string; streaming: boolean } {
   const [shown, setShown] = React.useState({ key, text, streaming })
-  const lastCommitRef = React.useRef(Date.now())
+  const [mountedAt] = React.useState(Date.now)
+  const lastCommitRef = React.useRef(mountedAt)
 
   React.useEffect(() => {
     const keyChanged = shown.key !== key
@@ -1392,7 +1393,7 @@ export function BotGroupLiveWorkCards({
   const [confirmInterrupt, setConfirmInterrupt] = React.useState(false)
   const [confirmInterruptBotId, setConfirmInterruptBotId] = React.useState<string | null>(null)
   const toggleBtnRef = React.useRef<HTMLButtonElement | null>(null)
-  const stickyFocusBotIdRef = React.useRef<string | null>(null)
+  const [stickyFocusBotId, setStickyFocusBotId] = React.useState<string | null>(null)
 
   const orderedActivities = React.useMemo(
     () => sortLiveActivitiesStably(activities),
@@ -1406,7 +1407,7 @@ export function BotGroupLiveWorkCards({
   const focusBotId = resolveStableFocusBotId(
     orderedActivities,
     selectedBotId,
-    stickyFocusBotIdRef.current
+    stickyFocusBotId
   )
   const focusActivity =
     orderedActivities.find((a) => a.botId === focusBotId) ?? orderedActivities[0] ?? null
@@ -1433,7 +1434,7 @@ export function BotGroupLiveWorkCards({
   )
 
   React.useEffect(() => {
-    stickyFocusBotIdRef.current = focusActivity?.botId ?? null
+    setStickyFocusBotId(focusActivity?.botId ?? null)
   }, [focusActivity?.botId])
 
   React.useEffect(() => {

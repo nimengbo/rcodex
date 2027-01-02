@@ -11,7 +11,6 @@ import 'package:rcodex_desktop/gateway/desktop_realtime.dart';
 import 'package:rcodex_desktop/views/plugins/plugin_host_bridge.dart';
 import 'package:rcodex_desktop/views/plugins/plugin_host_controller.dart';
 import 'package:rcodex_desktop/views/plugins/plugin_host_overlay.dart';
-import 'package:rcodex_desktop/views/plugins/plugin_panel_sandbox.dart';
 import 'package:rcodex_desktop/views/plugins/plugin_slot_registry.dart';
 import 'package:rcodex_desktop/views/plugins/plugin_theme_tokens.dart';
 import 'package:rcodex_protocol/contracts/gateway_api_environment.dart';
@@ -229,125 +228,6 @@ void main() {
     expect(sent.last['event'], 'session.usage.updated');
 
     bridge.destroy();
-  });
-
-  for (final brightness in Brightness.values) {
-    test('插件 V3 九项变量与宿主一致并注入初始 HTML $brightness', () {
-      final tokens = RcodexDesktopTokens(brightness: brightness);
-      final css = collectDesktopThemeTokens(tokens);
-      final html = injectHostThemeIntoBundleHtml(
-        '<html><head></head></html>',
-        brightness.name,
-        css,
-      );
-      final colors = {
-        '--surface-l0': tokens.surfaceL0,
-        '--surface-l1': tokens.surfaceL1,
-        '--surface-l1-rail': tokens.surfaceL1Rail,
-        '--surface-l2': tokens.surfaceL2,
-        '--surface-l3': tokens.surfaceL3,
-        '--surface-l4': tokens.surfaceL4,
-        '--surface-well': tokens.surfaceWell,
-        '--input-bg': tokens.inputBg,
-        '--brand-dot': tokens.brandDot,
-      };
-      for (final entry in colors.entries) {
-        final rgb = (entry.value.toARGB32() & 0xffffff)
-            .toRadixString(16)
-            .padLeft(6, '0');
-        expect(css[entry.key], '#$rgb', reason: entry.key);
-        expect(html, contains('${entry.key}: #$rgb;'));
-      }
-      expect(css['--background'], css['--surface-l0']);
-      expect(css['--card'], css['--surface-l2']);
-    });
-  }
-
-  test('theme.changed 独立监听明暗、主色、品牌点、L0 和 L2，重复主题不重发', () async {
-    final frames = <Map<String, dynamic>>[];
-    final initial = collectDesktopThemeTokens(
-      const RcodexDesktopTokens(brightness: Brightness.light),
-    );
-    final bridge = PluginHostBridge(
-      context: BridgeInitContext(
-        pluginId: 'test',
-        slotId: 'panel',
-        theme: 'light',
-        themeTokens: initial,
-      ),
-      uiHandlers: BridgeUiHandlers(
-        getContext: () => {},
-        notify: (_, _) {},
-        confirm: ({required title, description, confirmText}) async => false,
-        openFile: (_, {viewerId}) {},
-        openPanel: (_, _) {},
-        runCommand: (_, _) {},
-      ),
-      invokeRpc: (_, _) async => null,
-      postToSandbox: frames.add,
-    );
-    addTearDown(bridge.destroy);
-    await bridge.handleIncomingFrame({
-      'protocol': kPluginHostProtocol,
-      'type': 'bridge:hello',
-    });
-    expect((frames.single['context'] as Map)['themeTokens'], initial);
-    frames.clear();
-    final sync = PluginPanelThemeSync();
-    sync.update(bridge, 'light', initial);
-    sync.update(bridge, 'light', {...initial});
-    expect(frames, isEmpty);
-    sync.update(bridge, 'dark', initial);
-    expect(frames.single['payload'], {'theme': 'dark', 'themeTokens': initial});
-
-    var current = initial;
-    for (final key in [
-      '--primary',
-      '--brand-dot',
-      '--surface-l0',
-      '--surface-l2',
-    ]) {
-      frames.clear();
-      current = {...current, key: '#123456'};
-      sync.update(bridge, 'dark', current);
-      sync.update(bridge, 'dark', {...current});
-      expect(frames.single['event'], 'theme.changed', reason: key);
-      expect(frames.single['payload'], {'theme': 'dark', 'themeTokens': current});
-    }
-  });
-
-  testWidgets('插件面板初始注入 V3，切换主题不重新加载沙箱', (tester) async {
-    var requests = 0;
-    final client = MockClient((_) async {
-      requests++;
-      return http.Response('<html><head></head><body></body></html>', 200);
-    });
-    addTearDown(client.close);
-    final plugin = _tokenPulsePlugin();
-    final data = DesktopData(_ep, api: GatewayApi(environment: _Env(client)));
-    final reloads = <int>{};
-    final panel = DesktopPluginPanelSandbox(
-      data: data,
-      plugin: plugin,
-      panel: plugin.capabilities!.panels.single,
-      webViewBuilder: (context, html, nonce) {
-        expect(html, contains('--brand-dot:'));
-        expect(html, contains('--surface-l1-rail:'));
-        reloads.add(nonce);
-        return const SizedBox.shrink();
-      },
-    );
-    for (final brightness in Brightness.values) {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: rcodexDesktopTheme(brightness),
-          home: Scaffold(body: panel),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(requests, 1);
-      expect(reloads, hasLength(1));
-    }
   });
 
   test('injectHostThemeIntoBundleHtml 注入亮/暗宿主主题并构建沙箱薄壳', () {

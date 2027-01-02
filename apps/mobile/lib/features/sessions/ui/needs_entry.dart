@@ -88,9 +88,7 @@ extension _NeedsEntry on _SessionsScreenState {
       return;
     }
     if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.tr('无法打开，请重试'))));
+      AppToast.showError(context, context.tr('无法打开，请重试'));
     }
   }
 }

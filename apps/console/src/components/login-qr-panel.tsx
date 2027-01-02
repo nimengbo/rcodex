@@ -152,7 +152,7 @@ export function LoginQrPanel({
   )
 
   const pollOnce = React.useCallback(
-    async (generation: number) => {
+    async function pollOnce(generation: number) {
       if (!mountedRef.current || generationRef.current !== generation) return
       if (pollInFlightRef.current) return
       if (document.visibilityState === "hidden") return

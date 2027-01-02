@@ -19,7 +19,7 @@ function harness() {
   const initial: RemoteSession = {
     id: "session", provider: "codex", providerConfigId: "provider", providerSessionId: "thread",
     title: "测试", prompt: "原提问", workspacePath: "/tmp", command: "fake", args: [],
-    status: "running", activeTurnId: "turn", lastCompletedTurnId: "previous",
+    midTurnInputMode: "steer", status: "running", activeTurnId: "turn", lastCompletedTurnId: "previous",
     createdAt: "2026-10-14T00:00:00.000Z", lastUpdatedAt: "2026-10-14T00:00:00.000Z",
     lastTurnStartedAt: "2026-10-14T00:00:00.000Z", canResume: true,
   };

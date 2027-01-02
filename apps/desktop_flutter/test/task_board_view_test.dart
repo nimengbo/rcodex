@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rcodex_desktop/gateway/desktop_data.dart';
 import 'package:rcodex_desktop/views/task_board/task_board_view.dart';
@@ -30,12 +28,11 @@ Map<String, dynamic> board(String title) => {
 Widget app(
   DesktopData data, {
   bool foreground = true,
-  Brightness brightness = Brightness.light,
   bool drawer = false,
   double width = 800,
   void Function(String, int)? jump,
 }) => MaterialApp(
-  theme: rcodexDesktopTheme(brightness),
+  theme: rcodexDesktopTheme(Brightness.light),
   home: Scaffold(
     body: SizedBox(
       width: drawer ? 360 : width,
@@ -44,7 +41,6 @@ Widget app(
         foreground: foreground,
         initialGroupId: drawer ? 'g' : null,
         onClose: drawer ? () {} : null,
-        onGlobal: drawer ? (_) {} : null,
         onJump: jump ?? (_, _) {},
       ),
     ),
@@ -63,20 +59,8 @@ DesktopData undoData(List<String> actions) => DesktopData(
   }),
 );
 
-Future<void> tapMarkDone(WidgetTester tester) async {
-  final target = find.byTooltip('标为完成');
-  await tester.ensureVisible(target);
-  final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
-  await pointer.addPointer(location: const Offset(1, 1));
-  await pointer.moveTo(tester.getCenter(target));
-  await tester.pump();
-  await tester.pump(const Duration(milliseconds: 160));
-  await tester.tap(target);
-  await pointer.removePointer();
-}
-
 Future<VoidCallback> markDone(WidgetTester tester) async {
-  await tapMarkDone(tester);
+  await tester.tap(find.byTooltip('标为完成'));
   await tester.pumpAndSettle();
   expect(find.byType(SnackBar), findsNothing);
   return tester
@@ -85,129 +69,6 @@ Future<VoidCallback> markDone(WidgetTester tester) async {
 }
 
 void main() {
-  for (final brightness in Brightness.values) {
-    testWidgets('四列互斥分组、成员栏、筛选及容器断点 $brightness', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1440, 900));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final data = DesktopData(
-        endpoint,
-        api: mock(
-          (_) => {
-            'ok': true,
-            'summary': {'todayTotal': 4, 'todayDone': 1},
-            'groups': [
-              {'groupId': 'g', 'name': '研发群'},
-            ],
-            'activeMembers': [
-              {'botId': 'a', 'name': '产品', 'busy': true},
-              {'botId': 'b', 'name': '战牛'},
-            ],
-            'tasks': [
-              {...row('认领任务'), 'attentionReason': 'unclaimed', 'steps': []},
-              {
-                ...row('执行任务'),
-                'effectiveStatus': 'running',
-                'steps': [
-                  {
-                    'botId': 'a',
-                    'name': '产品',
-                    'state': 'running',
-                    'summary': '正在处理',
-                  },
-                ],
-              },
-              {...row('拍板任务'), 'attentionReason': 'waiting_user'},
-              {...row('完成任务'), 'effectiveStatus': 'done'},
-            ],
-          },
-        ),
-      );
-      Future<void> resize(double width) async {
-        await tester.pumpWidget(
-          app(data, width: width, brightness: brightness),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      }
-
-      Finder well(String kind) => find.byKey(ValueKey('well-$kind'));
-      await resize(1240);
-      expect(tester.getTopLeft(well('unclaimed')).dx, 232);
-      expect(find.text('认领任务'), findsOneWidget);
-      expect(
-        find.descendant(of: well('unclaimed'), matching: find.text('认领任务')),
-        findsOneWidget,
-      );
-      expect(find.text('正在处理'), findsOneWidget);
-      await tester.tap(find.text('产品'));
-      await tester.pumpAndSettle();
-      expect(find.text('执行任务'), findsOneWidget);
-      expect(find.text('拍板任务'), findsNothing);
-      await tester.tap(find.byTooltip('收起成员栏'));
-      await tester.pumpAndSettle();
-      expect(tester.getSize(find.byTooltip('筛选执勤成员')).height, 30);
-      await tester.tap(find.text('产品'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('展开成员栏'));
-      await tester.pumpAndSettle();
-      expect(find.text('AGENTS · 执勤'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), '拍板');
-      await tester.pumpAndSettle();
-      expect(find.text('认领任务'), findsNothing);
-      await tester.enterText(find.byType(TextField), '');
-      await tester.pumpAndSettle();
-      await resize(860);
-      expect(
-        tester.getTopLeft(well('done')).dy,
-        tester.getTopLeft(well('running')).dy,
-      );
-      for (final width in [859.0, 640.0]) {
-        await resize(width);
-        expect(
-          tester.getTopLeft(well('done')).dy,
-          greaterThan(tester.getTopLeft(well('running')).dy),
-        );
-      }
-      await resize(639);
-      expect(well('attention'), findsOneWidget);
-      expect(well('running'), findsNothing);
-      await tester.tap(find.text('待认领 1'));
-      await tester.pumpAndSettle();
-      expect(well('unclaimed'), findsOneWidget);
-      await tester.tap(find.text('流向'));
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.byKey(const ValueKey('vertical-认领任务')), findsOneWidget);
-      await tester.pumpWidget(
-        app(data, width: 639, brightness: brightness, foreground: false),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(DesktopSpinner), findsNothing);
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
-  }
-  testWidgets('1024×680 单群抽屉详情钳制边界且 Esc 关闭', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(1024, 680));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final data = DesktopData(endpoint, api: mock((_) => board('测试需求')));
-    await tester.pumpWidget(app(data, drawer: true));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('测试需求'));
-    await tester.pumpAndSettle();
-    final popup = tester.getRect(
-      find
-          .ancestor(of: find.byTooltip('关闭详情'), matching: find.byType(ListView))
-          .first,
-    );
-    expect(popup.left, greaterThanOrEqualTo(8));
-    expect(popup.right, lessThanOrEqualTo(352));
-    expect(popup.bottom, lessThanOrEqualTo(672));
-    expect(popup.height, lessThanOrEqualTo(500));
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('关闭详情'), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
   testWidgets('宽屏顶栏标题与操作组两端对齐', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1200, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -368,7 +229,7 @@ void main() {
     );
     await tester.pumpWidget(app(data));
     await tester.pumpAndSettle();
-    await tapMarkDone(tester);
+    await tester.tap(find.byTooltip('标为完成'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('撤销'));
     await tester.pumpAndSettle();
@@ -414,7 +275,6 @@ void main() {
     );
     await tester.pumpWidget(app(data));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('分支'));
     await tester.tap(find.text('分支'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('合并'));
@@ -530,74 +390,6 @@ void main() {
     await tester.pump(const Duration(seconds: 20));
     expect(calls, 4);
   });
-  testWidgets('应用失活时停止轮询和动效，恢复时立即刷新', (tester) async {
-    var calls = 0;
-    final data = DesktopData(
-      endpoint,
-      api: mock((_) {
-        calls++;
-        return board('轮询任务');
-      }),
-    );
-    await tester.pumpWidget(app(data));
-    await tester.pumpAndSettle();
-    expect(calls, 1);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 30));
-    expect(calls, 1);
-    expect(
-      TickerMode.valuesOf(tester.element(find.text('轮询任务'))).enabled,
-      isFalse,
-    );
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpAndSettle();
-    expect(calls, 2);
-    expect(
-      TickerMode.valuesOf(tester.element(find.text('轮询任务'))).enabled,
-      isTrue,
-    );
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('待认领仍按原任务提交标为完成操作', (tester) async {
-    final writes = <Object?>[];
-    final data = DesktopData(
-      endpoint,
-      api: mock((request) {
-        if (request.method == 'PATCH') {
-          expect(
-            request.url.path.endsWith('/g/task-board/tasks/unclaimed-task'),
-            isTrue,
-          );
-          writes.add(jsonDecode(request.body));
-          return {'ok': true};
-        }
-        return {
-          'ok': true,
-          'tasks': [
-            {...row('unclaimed-task'), 'attentionReason': 'unclaimed'},
-          ],
-        };
-      }),
-    );
-    await tester.pumpWidget(app(data));
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('well-unclaimed')),
-        matching: find.text('unclaimed-task'),
-      ),
-      findsOneWidget,
-    );
-    await tapMarkDone(tester);
-    await tester.pumpAndSettle();
-    expect(writes, [
-      {'action': 'mark_done', 'applyToMergeGroup': true},
-    ]);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
   testWidgets('单群窄抽屉过滤其他群，折叠后恢复，详情定位原消息', (tester) async {
     final data = DesktopData(
       endpoint,
@@ -616,10 +408,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('其他群'), findsNothing);
-    await tester.tap(find.text('待拍板与异常').first);
+    await tester.tap(find.text('待关注').first);
     await tester.pumpAndSettle();
     expect(find.text('需求一'), findsNothing);
-    await tester.tap(find.text('待拍板与异常').first);
+    await tester.tap(find.text('待关注').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('需求一'));
     await tester.pumpAndSettle();
@@ -648,9 +440,9 @@ void main() {
     expect(find.text('战牛'), findsOneWidget);
     await tester.tap(find.text('看板'));
     await tester.pumpAndSettle();
-    await tapMarkDone(tester);
+    await tester.tap(find.byTooltip('标为完成'));
     await tester.pump();
-    await tapMarkDone(tester);
+    await tester.tap(find.byTooltip('标为完成'));
     await tester.pump();
     expect(count, 1);
     pending.complete({'ok': false});

@@ -94,7 +94,7 @@ export default function DevOfficePreviewDrawer({
   const [retryNonce, setRetryNonce] = React.useState(0)
   const reqSeqRef = React.useRef(0)
   const onCloseRef = React.useRef(onClose)
-  onCloseRef.current = onClose
+  React.useLayoutEffect(() => { onCloseRef.current = onClose })
 
   // 仅依赖 request 与手动重试序号，绝不因 onClose 回调重建而重置正在加载的预览流
   React.useEffect(() => {

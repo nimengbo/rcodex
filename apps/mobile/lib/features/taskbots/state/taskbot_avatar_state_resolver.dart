@@ -164,7 +164,7 @@ String? resolveTaskBotAvatarStateDetail({
       }
       return '等待你的确认';
     case 'patrolling':
-      return (label != null && label.isNotEmpty) ? label : '正在按清单巡检';
+      return (label != null && label.isNotEmpty) ? label : (english ? 'Checking the list' : '正在按清单巡检');
     case 'working':
       final activeStep = view?.liveActivity?.plan?.steps
           .where((s) => s.status == 'inProgress' || s.status == 'in_progress')
@@ -175,9 +175,9 @@ String? resolveTaskBotAvatarStateDetail({
       if (label != null && label.isNotEmpty) return label;
       return null;
     case 'warming':
-      return (label != null && label.isNotEmpty) ? label : '准备上下文中';
+      return (label != null && label.isNotEmpty) ? label : (english ? 'Preparing context' : '准备上下文中');
     case 'thinking':
-      return (label != null && label.isNotEmpty) ? label : '正在思考回复';
+      return (label != null && label.isNotEmpty) ? label : (english ? 'Thinking about a reply' : '正在思考回复');
     case 'celebrating':
       return '本轮已完成';
     case 'error':

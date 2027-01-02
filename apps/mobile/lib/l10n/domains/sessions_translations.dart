@@ -573,6 +573,8 @@ const sessionsEnglish = <String, String>{
   '清空对话': 'Clear chat',
   '任务清单': 'Task checklist',
   '展开任务清单': 'Expand task checklist',
+  '查看全部任务清单': 'View all task checklists',
+  '查看实时过程': 'View live progress',
   '收起任务清单': 'Collapse task checklist',
   '中断于此': 'Stopped here',
   '暂无进行中的任务清单': 'No active task checklists',

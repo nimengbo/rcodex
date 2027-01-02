@@ -28,12 +28,7 @@ final class MemoryDreamView extends StatefulWidget {
   State<MemoryDreamView> createState() => _MemoryDreamViewState();
 }
 
-class _MemoryDreamViewState extends State<MemoryDreamView>
-    with WidgetsBindingObserver {
-  bool _foreground =
-      (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) ==
-      AppLifecycleState.resumed;
-
+class _MemoryDreamViewState extends State<MemoryDreamView> {
   DreamOverviewModel? _overview;
   bool _loading = true;
   bool _triggering = false;
@@ -46,20 +41,7 @@ class _MemoryDreamViewState extends State<MemoryDreamView>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _load();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    final active = state == AppLifecycleState.resumed;
-    if (active != _foreground) setState(() => _foreground = active);
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
   }
 
   Future<void> _load() async {
@@ -175,8 +157,9 @@ class _MemoryDreamViewState extends State<MemoryDreamView>
                 padding: const EdgeInsets.all(10),
                 margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
-                  color: danger.soft,
+                  color: danger.soft.withValues(alpha: 0.65),
                   borderRadius: BorderRadius.circular(DesktopRadius.md),
+                  border: Border.all(color: danger.border),
                 ),
                 child: Text(
                   _error!,
@@ -184,11 +167,7 @@ class _MemoryDreamViewState extends State<MemoryDreamView>
                 ),
               ),
             ],
-            // 前台守卫同时覆盖运行按钮内的 DesktopSpinner。
-            TickerMode(
-              enabled: _foreground,
-              child: _buildHeroCard(tokens, ov),
-            ),
+            _buildHeroCard(tokens, ov),
             const SizedBox(height: 16),
             _buildKpiRow(tokens, ov),
             const SizedBox(height: 16),
@@ -290,7 +269,7 @@ class _MemoryDreamViewState extends State<MemoryDreamView>
         if (_policyOpen)
           Positioned.fill(
             child: ColoredBox(
-              color: tokens.drawerScrim,
+              color: Colors.black.withValues(alpha: 0.2),
               child: DreamPolicyDrawer(
                 config: ov.config,
                 availableModels: ov.availableModels,
@@ -329,6 +308,9 @@ class _MemoryDreamViewState extends State<MemoryDreamView>
     final statusBg = ov.running
         ? info.soft
         : (ov.config.enabled ? success.soft : tokens.muted);
+    final statusBorder = ov.running
+        ? info.border
+        : (ov.config.enabled ? success.border : tokens.drawerHairline);
     final statusFg = ov.running
         ? info.foreground
         : (ov.config.enabled ? success.foreground : tokens.textMuted);
@@ -336,34 +318,11 @@ class _MemoryDreamViewState extends State<MemoryDreamView>
         ? '整理中${ov.runningStage.isNotEmpty ? ' · ${ov.runningStage}' : ''}'
         : (ov.config.enabled ? '自动整理已开启' : '已暂停');
 
-    final badge = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    return Container(
       decoration: BoxDecoration(
-        color: statusBg,
-        borderRadius: BorderRadius.circular(DesktopRadius.pill),
+        color: tokens.card,
+        borderRadius: BorderRadius.circular(DesktopRadius.xl),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(color: statusFg, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 5),
-          Text(
-            statusText,
-            style: DesktopType.caption.copyWith(
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-              color: statusFg,
-            ),
-          ),
-        ],
-      ),
-    );
-    final hero = DesktopSurface(
-      radius: DesktopRadius.xxl,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -407,10 +366,41 @@ class _MemoryDreamViewState extends State<MemoryDreamView>
                               ),
                             ),
                             const SizedBox(width: 8),
-                            if (ov.running)
-                              _DreamMotion(badge: true, child: badge)
-                            else
-                              badge,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: statusBg,
+                                borderRadius: BorderRadius.circular(
+                                  DesktopRadius.pill,
+                                ),
+                                border: Border.all(color: statusBorder),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: statusFg,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    statusText,
+                                    style: DesktopType.caption.copyWith(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                      color: statusFg,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 2),
@@ -562,7 +552,6 @@ class _MemoryDreamViewState extends State<MemoryDreamView>
         ],
       ),
     );
-    return ov.running ? _DreamMotion(child: hero) : hero;
   }
 
   Widget _buildKpiRow(RcodexDesktopTokens tokens, DreamOverviewModel ov) {
@@ -762,119 +751,4 @@ final class _DreamKpiCard extends StatelessWidget {
       ),
     );
   }
-}
-
-// 仅在整理运行期间挂载。独立绘制顶缘和徽标，避免逐帧重建正文与图表。
-final class _DreamMotion extends StatefulWidget {
-  const _DreamMotion({required this.child, this.badge = false});
-  final bool badge;
-  final Widget child;
-
-  @override
-  State<_DreamMotion> createState() => _DreamMotionState();
-}
-
-final class _DreamMotionState extends State<_DreamMotion>
-    with SingleTickerProviderStateMixin {
-  late final _phase = AnimationController(
-    vsync: this,
-    duration: Duration(milliseconds: widget.badge ? 2200 : 1800),
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!TickerMode.valuesOf(context).enabled ||
-        !DesktopMotion.shouldRunAmbientLoop(context)) {
-      _phase.stop();
-    } else if (!_phase.isAnimating) {
-      _phase.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _phase.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final primary = RcodexDesktopTokens.of(context).primary;
-    // 将外侧 4px 呼吸环计入重绘边界，防止单独合成时裁切。
-    final inset = widget.badge ? -4.0 : 0.0;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        widget.child,
-        if (_phase.isAnimating)
-          Positioned.fill(
-            top: inset,
-            left: inset,
-            right: inset,
-            bottom: inset,
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  key: ValueKey(widget.badge ? 'dream-ring' : 'dream-sweep'),
-                  painter: _DreamPainter(_phase, primary, widget.badge),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-final class _DreamPainter extends CustomPainter {
-  _DreamPainter(this.phase, this.color, this.badge) : super(repaint: phase);
-  final Animation<double> phase;
-  final Color color;
-  final bool badge;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final bounds = Offset.zero & size;
-    if (badge) {
-      final strength = Curves.easeInOut.transform(
-        1 - (phase.value * 2 - 1).abs(),
-      );
-      final inner = RRect.fromRectAndRadius(
-        bounds.deflate(4),
-        Radius.circular(size.height / 2),
-      );
-      canvas.drawDRRect(
-        inner.inflate(4),
-        inner,
-        Paint()..color = color.withValues(alpha: .18 * strength),
-      );
-      return;
-    }
-    final progress = const Cubic(.37, 0, .63, 1).transform(phase.value);
-    final width = size.width * .4;
-    final stripe = Rect.fromLTWH(
-      (size.width + width) * progress - width,
-      0,
-      width,
-      2,
-    );
-    final fade = color.withValues(alpha: 0);
-    canvas.save();
-    canvas.clipRRect(
-      RRect.fromRectAndRadius(bounds, const Radius.circular(DesktopRadius.xxl)),
-    );
-    canvas.drawRect(
-      stripe,
-      Paint()
-        ..shader = LinearGradient(
-          colors: [fade, color, fade],
-        ).createShader(stripe),
-    );
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_DreamPainter old) =>
-      old.phase != phase || old.color != color || old.badge != badge;
 }

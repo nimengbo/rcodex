@@ -866,7 +866,6 @@ export function OfficeDeliverableFlowMenu({
           : title
       const file = new File([blob], fileName, {
         type: blob.type || "application/octet-stream",
-        lastModified: Date.now(),
       })
       setOpen(false)
       onHandoff({ target, files: [file] })

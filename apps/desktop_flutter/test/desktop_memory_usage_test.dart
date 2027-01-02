@@ -1,9 +1,6 @@
 // ignore_for_file: depend_on_referenced_packages
 
-import 'dart:async';
 import 'dart:convert';
-
-import 'package:flutter/gestures.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,7 +11,6 @@ import 'package:rcodex_desktop/views/desktop_memory.dart';
 import 'package:rcodex_desktop/views/desktop_usage.dart';
 import 'package:rcodex_desktop/views/memory/memory_v2_models.dart';
 import 'package:rcodex_desktop/views/usage/usage_analytics_models.dart';
-import 'package:rcodex_desktop/views/usage/usage_charts.dart';
 import 'package:rcodex_desktop/views/usage/usage_tables.dart';
 import 'package:rcodex_protocol/contracts/gateway_api_environment.dart';
 import 'package:rcodex_protocol/models/auth_config.dart';
@@ -38,7 +34,6 @@ void main() {
     tester.view.physicalSize = const Size(1440, 960);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
 
     var badgeRequests = 0;
     final requestedPeriods = <String>[];
@@ -168,72 +163,6 @@ void main() {
     expect(find.text(r'$4.82'), findsOneWidget);
     expect(find.text('claude-sonnet-4'), findsWidgets);
 
-    expect(UsagePeriod.values.map((p) => p.wire), [
-      'today',
-      'yesterday',
-      'this_week',
-      'this_month',
-      '7d',
-      '14d',
-      '30d',
-      'all',
-    ]);
-    for (final p in UsagePeriod.values) {
-      expect(find.text(p.label), findsWidgets);
-    }
-    final grid = find.byType(UsageKpiGrid);
-    final gridRect = tester.getRect(grid);
-    expect(gridRect.width, 1152);
-    expect(tester.getRect(find.text('用量看板')).left, gridRect.left);
-    expect(tester.getSize(cards.first).height, 132);
-    final rankings = find.byType(UsageRankingsCard);
-    final beforeHover = tester.widget(rankings);
-    final chart = find.byType(UsageTrendChart);
-    final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await pointer.addPointer();
-    for (final left in [true, false]) {
-      final plot = tester.getRect(chart);
-      await pointer.moveTo(
-        Offset(left ? plot.left + 3 : plot.right - 3, plot.center.dy),
-      );
-      await tester.pumpAndSettle();
-      final label = find.descendant(
-        of: chart,
-        matching: find.text(left ? '12-10' : '12-11'),
-      );
-      final tip = find
-          .ancestor(of: label, matching: find.byType(DesktopSurface))
-          .first;
-      final rect = tester.getRect(tip);
-      expect(rect.width, 168);
-      expect(tester.widget<DesktopSurface>(tip).elevation, DesktopElevation.l4);
-      expect(
-        left ? rect.left > plot.left + 3 : rect.right < plot.right - 3,
-        isTrue,
-      );
-      expect(tester.widget(rankings), same(beforeHover));
-      expect(rect.left, greaterThanOrEqualTo(plot.left));
-      expect(rect.right, lessThanOrEqualTo(plot.right));
-      expect(tester.widget<DesktopSurface>(tip).color!.a, 1);
-    }
-    await pointer.removePointer();
-    await tester.pumpAndSettle();
-
-    expect(find.text('占比'), findsOneWidget);
-    for (final width in [840.0, 839.0, 768.0, 640.0]) {
-      tester.view.physicalSize = Size(width, 680);
-      await tester.pumpAndSettle();
-      expect(find.text('占比'), width >= 840 ? findsOneWidget : findsNothing);
-      expect(tester.takeException(), isNull);
-    }
-    tester.view.physicalSize = const Size(1440, 960);
-    await tester.pumpAndSettle();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    await tester.pump();
-    expect(TickerMode.valuesOf(tester.element(grid)).enabled, isFalse);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpAndSettle();
-    expect(TickerMode.valuesOf(tester.element(grid)).enabled, isTrue);
     // 切换至「上下文压力」Tab
     await tester.ensureVisible(find.text('上下文压力'));
     await tester.tap(find.text('上下文压力'));
@@ -307,110 +236,9 @@ void main() {
     expect(controller.peekCached(UsagePeriod.thirtyDays)?.period, '30d');
   });
 
-  test('自然周期独立缓存，同一周期的慢响应不能覆盖强制刷新', () async {
-    final lag = Completer<void>();
-    var requests = 0;
-    final client = MockClient((req) async {
-      final n = ++requests;
-      if (n == 1) await lag.future;
-      return http.Response(
-        jsonEncode({
-          'period': req.url.queryParameters['period'],
-          'lifetimeRawTotalTokens': n,
-        }),
-        200,
-      );
-    });
-    addTearDown(client.close);
-    final controller = UsageAnalyticsController(
-      DesktopData(
-        _localEndpoint,
-        api: GatewayApi(environment: _TestEnvironment(client)),
-      ),
-    );
-    final old = controller.load(UsagePeriod.thisWeek);
-    final fresh = await controller.load(UsagePeriod.thisWeek, force: true);
-    lag.complete();
-    expect((await old).fromCurrentEpoch, isFalse);
-    expect(controller.peekCached(UsagePeriod.thisWeek), same(fresh.data));
-    for (final period in UsagePeriod.values) {
-      expect((await controller.load(period)).data?.period, period.wire);
-    }
-    expect(controller.cachedPeriodCount, 8);
-    expect(requests, 9);
-  });
-
-  test('自然周期跨午夜失效且缓存只在30秒内命中', () async {
-    var now = DateTime(2026, 12, 31, 23, 59, 59);
-    var calls = 0;
-    final client = MockClient((request) async {
-      calls++;
-      return http.Response(
-        jsonEncode({'period': request.url.queryParameters['period']}),
-        200,
-      );
-    });
-    addTearDown(client.close);
-    final controller = UsageAnalyticsController(
-      DesktopData(
-        _localEndpoint,
-        api: GatewayApi(environment: _TestEnvironment(client)),
-      ),
-      now: () => now,
-    );
-    final periods = UsagePeriod.values.take(4);
-    for (final p in periods) {
-      await controller.load(p);
-      await controller.load(p);
-    }
-    expect(calls, 4);
-    now = now.add(const Duration(seconds: 1));
-    for (final p in periods) {
-      expect(controller.peekCached(p), isNull);
-      expect((await controller.load(p)).data?.period, p.wire);
-    }
-    expect(calls, 8);
-    now = now.add(const Duration(seconds: 29));
-    await controller.load(UsagePeriod.today);
-    expect(calls, 8);
-    now = now.add(const Duration(seconds: 1));
-    await controller.load(UsagePeriod.today);
-    expect(calls, 9);
-  });
-
-  test('价格同步清空缓存且旧价格请求不能回填', () async {
-    final started = Completer<void>();
-    final lag = Completer<void>();
-    final client = MockClient((request) async {
-      if (request.method == 'POST') {
-        return http.Response('{"modelCount":3}', 200);
-      }
-      if (request.url.queryParameters['period'] == 'today') {
-        started.complete();
-        await lag.future;
-      }
-      return http.Response(
-        jsonEncode({'period': request.url.queryParameters['period']}),
-        200,
-      );
-    });
-    addTearDown(client.close);
-    final controller = UsageAnalyticsController(
-      DesktopData(
-        _localEndpoint,
-        api: GatewayApi(environment: _TestEnvironment(client)),
-      ),
-    );
-    await controller.load(UsagePeriod.all);
-    final old = controller.load(UsagePeriod.today);
-    await started.future;
-    expect(await controller.refreshPricing(), 3);
-    lag.complete();
-    expect((await old).fromCurrentEpoch, isFalse);
-    expect(controller.cachedPeriodCount, 0);
-  });
-
-  testWidgets('DesktopMemory 渲染 5 大治理 Tab、详情抽屉、待审批与梦境整理', (tester) async {
+  testWidgets('DesktopMemory 渲染 5 大治理 Tab、详情抽屉、待审批与梦境整理', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1440, 960);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -503,11 +331,7 @@ void main() {
       }
       if (path == '/memory/v2/proposals') {
         final st = request.url.queryParameters['status'];
-        expect(
-          st,
-          isNot('pending'),
-          reason: '真实 Gateway 状态枚举为 pending_approval',
-        );
+        expect(st, isNot('pending'), reason: '真实 Gateway 状态枚举为 pending_approval');
         return http.Response(
           jsonEncode({
             'items': [

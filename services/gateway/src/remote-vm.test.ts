@@ -112,7 +112,7 @@ test('远程开关和硬上限', () => {
   assert.equal(readComputerUseConfig(env).remote, undefined);
   const { limits } = readComputerUseConfig({ ...env, COMPUTER_USE_ENABLED: 'true' });
   assert.equal(limits.maxConcurrent, 1);
-  assert.equal(limits.taskTimeoutMs, 1800000);
+  assert.equal(limits.taskTimeoutMs, 3600000);
 });
 
 test('FixedRemoteVmLeaseProvider 带短缓存与并发去重探活', async () => {

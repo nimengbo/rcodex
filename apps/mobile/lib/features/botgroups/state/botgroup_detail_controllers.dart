@@ -94,11 +94,11 @@ extension BotGroupDetailControllers<T extends BotGroupDetailTarget>
             api.sendBotGroupMessage(
               config,
               id,
+              clientMessageId: item.clientMessageId,
               content: item.content,
               mentions: mentions,
               attachments: attachments,
               preferQueue: item.preferQueue,
-              clientMessageId: item.localId,
               replyToAskSeq: replySeq,
               replyToAskId: (replyId != null && replyId.trim().isNotEmpty)
                   ? replyId.trim()

@@ -159,35 +159,15 @@ export function BotGroupInteractionFlowTrigger({
   liveActivities,
   onToggle,
   buttonRef,
-  segmented = false,
 }: {
   open: boolean
   receiving: boolean
   liveActivities: BotGroupLiveActivity[]
   onToggle: () => void
   buttonRef?: React.RefObject<HTMLButtonElement | null>
-  segmented?: boolean
 }) {
   const liveCount = liveActivities.length
   const hasWaitingApproval = liveActivities.some((act) => act.status === "waiting_approval")
-
-  if (segmented) {
-    return (
-      <button
-        ref={buttonRef}
-        type="button"
-        aria-pressed={open}
-        aria-expanded={open}
-        aria-controls="rc-botgroup-interaction-flow-panel"
-        onClick={onToggle}
-      >
-        交互流
-        {(receiving || liveCount > 0) && (
-          <span aria-hidden="true" className={cn("trail-dot", hasWaitingApproval && "motion-safe:animate-pulse")} />
-        )}
-      </button>
-    )
-  }
 
   return (
     <Button
@@ -198,14 +178,14 @@ export function BotGroupInteractionFlowTrigger({
       aria-expanded={open}
       aria-controls="rc-botgroup-interaction-flow-panel"
       onClick={onToggle}
-      title="查看最近协作交互流"
+      title={open ? "收起交互流看板" : "查看最近协作交互流"}
       className={cn(
-        "gap-1.5 rounded-full transition-[color,background-color,box-shadow,transform] duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
+        "h-8 gap-1.5 rounded-full transition-[color,background-color,box-shadow,transform] duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
         open && "ring-1 ring-primary/30",
         receiving && "rc-flow-pill-receiving"
       )}
     >
-      <WorkflowIcon data-icon="inline-start" className="size-3.5" />
+      <WorkflowIcon className="size-3.5" />
       <span>{liveCount > 0 && !open ? `交互流 · ${liveCount}` : "交互流"}</span>
       {liveCount > 0 && (
         <span

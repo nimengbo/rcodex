@@ -5191,13 +5191,11 @@ test("可导入 Codex thread 过滤使用 providerSessionId 和历史 provider i
       pastProviderSessionIds: ["provider-thread-old"],
     }),
   ]);
-  let capturedExistingIds: string[] = [];
   const importService = {
     listLocalArchiveThreads: async () => [],
-    listImportableThreads: async (_threads: unknown[], existingIds: Set<string>) => {
-      capturedExistingIds = [...existingIds].sort();
-      return [];
-    },
+    listImportableThreads: async () => ["provider-thread-1", "provider-thread-old", "fresh"].map(id => ({
+      id, provider: "codex", title: id, preview: id, workspacePath: process.cwd(),
+    })),
   };
   const appServerClient = {
     onNotification: (_listener: (message: ServerMessage) => void) => {},
@@ -5217,12 +5215,10 @@ test("可导入 Codex thread 过滤使用 providerSessionId 和历史 provider i
     importService as never,
   );
 
-  await manager.listImportableThreads();
-
-  assert.deepEqual(capturedExistingIds, [
-    "provider-thread-1",
-    "provider-thread-old",
-  ]);
+  const all = await manager.listImportableThreads({ includeImported: true });
+  assert.deepEqual(all.filter(t => t.alreadyImported).map(t => t.id).sort(), ["provider-thread-1", "provider-thread-old"]);
+  const fresh = await manager.listImportableThreads({ includeImported: false });
+  assert.deepEqual(fresh.filter(t => t.provider === "codex").map(t => t.id), ["fresh"]);
 });
 
 test("可导入 Codex 会话包含本地 jsonl 归档", async () => {
@@ -5948,7 +5944,7 @@ test("Codex app-server 不可用时导入列表仍返回 Claude 历史", async (
         id: "claude-session-1",
         title: "Claude 历史",
         preview: "历史内容",
-        cwd: "/data/remote_vibecoding_app",
+        workspacePath: "",
         updatedAt: "2026-06-16T12:00:00.000Z",
         provider: "claude-code" as const,
       },
@@ -5980,9 +5976,10 @@ test("Codex app-server 不可用时导入列表仍返回 Claude 历史", async (
     {
       id: "claude-session-1",
       threadId: "claude-session-1",
+      alreadyImported: false, workspaceAuthorized: false, canResume: false,
       title: "Claude 历史",
       preview: "历史内容",
-      cwd: "/data/remote_vibecoding_app",
+      workspacePath: "",
       updatedAt: "2026-06-16T12:00:00.000Z",
       provider: "claude-code",
     },
@@ -7435,8 +7432,8 @@ test("网关重启后保留 App 内创建的 Claude Code 已完成会话为可�
   assert.equal(restoredAppSession?.resumeStatus, "resumable");
 
   const restoredImportedSession = sessionStore.getSessionById("claude-imported-session-1");
-  assert.equal(restoredImportedSession?.canResume, false);
-  assert.equal(restoredImportedSession?.resumeStatus, "history-only");
+  assert.equal(restoredImportedSession?.canResume, true);
+  assert.equal(restoredImportedSession?.resumeStatus, "resumable");
 });
 
 interface FakePiAgentClient {
@@ -8323,7 +8320,7 @@ test("OpenAI 兼容普通对话直连且续聊、分支、配置和恢复不调�
     await manager.startSession({ sessionType: "development", workspacePath: root, prompt: "检查代码", providerConfigId: provider.id });
     assert.equal(threadCalls.length, 1); assert.equal(turnCalls.length, 1);
     await manager.stopSessionReconciliation();
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 }); }
 });
 
 test("CLI 不可用仍能创建和迁移旧普通对话；停止、插话和迟到通知不触发 CLI", { timeout: 5000 }, async () => {

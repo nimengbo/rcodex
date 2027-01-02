@@ -1,3 +1,4 @@
+import 'package:remote_vibecoding_mobile/theme/app_theme_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:remote_vibecoding_mobile/models/provider_capabilities.dart';
@@ -187,7 +188,7 @@ void main() {
       find.ancestor(of: tile, matching: find.byType(Material)).first,
     );
     expect(surface.animationDuration, _duration);
-    expect(surface.color!.a, closeTo(0.08, 0.001));
+    expect(surface.color, tester.element(tile).appThemeTokens.primarySoft);
     await tester.pump(_duration);
     expect(selected, isEmpty);
     await tester.pump(const Duration(milliseconds: 419));

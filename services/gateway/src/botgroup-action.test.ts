@@ -65,7 +65,7 @@ test("回环鉴权、跨群与跨轮隔离、互斥覆盖、目标解析和一�
     return { sessionId: "s" };
   });
   const rejected = await policy.run({ ...context, allowDelegate: false, allowAskUser: false }, "s", async (id) => {
-    assert.equal(submit(ask).body.error, "no_active_turn");
+    assert.equal(submit(ask).body.error, "stale_turn_id");
     nonce = id;
     assert.equal(submit(ask).body.error, "ask_user_not_allowed");
     assert.equal(submit({}, "botgroup_delegate").body.error, "delegate_not_allowed");
@@ -151,7 +151,7 @@ test("256 槽满时拒绝新挂载，过期和中止均关闭回合", async () =
       assert.deepEqual(actionMcpServers("new"), {});
       return { sessionId: "new" };
     });
-    now = 1800001;
+    now = 6 * 60 * 60_000 + 1;
     await policy.run(
       context,
       undefined,
@@ -439,4 +439,28 @@ test("工具层同步预检：accepted 回执、波次/重复/白名单/跳数�
   });
   assert.equal(recoveredAfterInvalid.toolRejected, undefined);
   assert.equal(recoveredAfterInvalid.toolRejection, undefined);
+});
+
+test("长驻会话滑动续期、旧轮可重试、并行禁派优先", async () => {
+  let now = 0;
+  const policy = new BotGroupActionToolPolicy({ internalUrl, now: () => now });
+  let token = "";
+  await policy.run(context, "s", async turnId => {
+    token = actionMcpServers("s").rcodex_botgroup!.env.RCODEX_BOTGROUP_ACTION_INTERNAL_TOKEN!;
+    now = 355 * 60_000;
+    assert.equal(policy.submit("s", token, "botgroup_ask_user", { turnId: "old" }).error, "stale_turn_id");
+    assert.ok(policy.submit("s", token, "botgroup_ask_user", { turnId, ...ask }).ok);
+    now += 30 * 60_000;
+    assert.ok(policy.submit("s", token, "botgroup_ask_user", { turnId, ...ask }).ok);
+    now += 61 * 60_000;
+    assert.deepEqual(policy.submit("s", token, "botgroup_ask_user", { turnId }), {
+      ok: false, error: "no_active_turn", reason: "turn_expired",
+    });
+    return { sessionId: "s" };
+  });
+  await policy.run({ ...context, allowDelegate: false, allowAskUser: false,
+    wave: { participantBotIds: ["a","b"], isExplicitSynthesisTurn: false } }, "s", async () => {
+    assert.equal(policy.submit("s", token, "botgroup_delegate", { turnId: "old" }).error, "parallel_branch_active");
+    return { sessionId: "s" };
+  });
 });

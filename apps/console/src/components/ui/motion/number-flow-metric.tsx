@@ -65,17 +65,13 @@ export function NumberFlowMetric({
   const shouldReduceMotion = useReducedMotion()
   const text = String(value)
   const numericValue = parseComparableNumber(value)
-  const prevRef = React.useRef<number | null>(numericValue)
-  const dirRef = React.useRef<number>(1)
-
-  if (numericValue !== null && prevRef.current !== null && numericValue !== prevRef.current) {
-    dirRef.current = numericValue > prevRef.current ? 1 : -1
+  const [previous, setPrevious] = React.useState({ value: numericValue, direction: 1 })
+  const direction = numericValue !== null && previous.value !== null && numericValue !== previous.value
+    ? numericValue > previous.value ? 1 : -1
+    : previous.direction
+  if (!Object.is(previous.value, numericValue)) {
+    setPrevious({ value: numericValue, direction })
   }
-  React.useEffect(() => {
-    prevRef.current = numericValue
-  }, [numericValue])
-
-  const direction = dirRef.current
 
   if (shouldReduceMotion) {
     return (

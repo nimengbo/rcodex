@@ -168,7 +168,7 @@ final class _SkillEditorDrawerState extends State<SkillEditorDrawer> {
   Widget build(BuildContext context) {
     final readonly = widget.initial?.readonly == true;
     return _DrawerShell(
-      width: 540,
+      width: 440,
       title: widget.initial == null ? '新建技能' : (readonly ? '查看技能详情' : '编辑技能'),
       onClose: _requestClose,
       footer: readonly

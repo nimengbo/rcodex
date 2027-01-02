@@ -106,7 +106,7 @@ export function OfficeTeamView({
   const [availableTags, setAvailableTags] = React.useState<OfficeTagCount[]>([])
   const previewReqSeqRef = React.useRef(0)
   const botsRef = React.useRef<TaskBot[]>([])
-  botsRef.current = bots
+  React.useLayoutEffect(() => { botsRef.current = bots })
 
   const handleOpenOfficeFilePreview = React.useCallback(
     (req: OfficeTaskBotFilePreviewRequest) => {
@@ -212,6 +212,7 @@ export function OfficeTeamView({
   }, [])
 
   const refreshGroups = React.useCallback(async (_options?: { silent?: boolean }) => {
+    void _options
     try {
       const resp = await gatewayApi.listBotGroups()
       setGroups(Array.isArray(resp.groups) ? resp.groups : [])

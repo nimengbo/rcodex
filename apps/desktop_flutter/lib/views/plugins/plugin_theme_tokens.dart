@@ -21,22 +21,13 @@ String _hexRgb(Color c) {
 String _sanitizeCssValue(String raw) =>
     raw.replaceAll(RegExp(r'[;{}<>]'), '').trim();
 
-/// 从 `RcodexDesktopTokens` 收集插件兼容变量与 V3 表面、输入框和品牌色变量。
+/// 从 `RcodexDesktopTokens` 收集与 Console 1:1 对应的 27 项 CSS 变量。
 Map<String, String> collectDesktopThemeTokens(RcodexDesktopTokens tokens) {
   final danger = tokens.semantic(DesktopTone.danger);
   final warning = tokens.semantic(DesktopTone.warning);
   final success = tokens.semantic(DesktopTone.success);
   final info = tokens.semantic(DesktopTone.info);
   return <String, String>{
-    '--surface-l0': _hexRgb(tokens.surfaceL0),
-    '--surface-l1': _hexRgb(tokens.surfaceL1),
-    '--surface-l1-rail': _hexRgb(tokens.surfaceL1Rail),
-    '--surface-l2': _hexRgb(tokens.surfaceL2),
-    '--surface-l3': _hexRgb(tokens.surfaceL3),
-    '--surface-l4': _hexRgb(tokens.surfaceL4),
-    '--surface-well': _hexRgb(tokens.surfaceWell),
-    '--input-bg': _hexRgb(tokens.inputBg),
-    '--brand-dot': _hexRgb(tokens.brandDot),
     '--background': _hexRgb(tokens.canvas),
     '--foreground': _hexRgb(tokens.textPrimary),
     '--card': _hexRgb(tokens.card),

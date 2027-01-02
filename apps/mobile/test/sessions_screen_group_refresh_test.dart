@@ -18,6 +18,10 @@ import 'package:remote_vibecoding_mobile/theme/app_theme_factory.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('com.llfbandit.record/messages'), (_) async => null);
+  });
   BotGroupModel buildGroup(String id, String name) => BotGroupModel.fromJson({
     'id': id,
     'name': name,
@@ -216,7 +220,14 @@ Future<void> _waitForGroupRefresh(
       () => Future<void>.delayed(const Duration(milliseconds: 15)),
     );
     await tester.pump(const Duration(milliseconds: 16));
-    if (await ready()) return;
+    if (await ready()) {
+      // 详情首帧之后还会发起回环 HTTP 请求，切换空间前让请求完成握手。
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      return;
+    }
   }
   expect(await ready(), isTrue, reason: '群刷新测试未到达预期状态');
 }

@@ -36,16 +36,7 @@ export function ScrollMaskArea({
 }: ScrollMaskAreaProps) {
   const shouldReduceMotion = useReducedMotion()
   const viewportRef = React.useRef<HTMLDivElement | null>(null)
-  const assignViewportRef = React.useCallback(
-    (node: HTMLDivElement | null) => {
-      viewportRef.current = node
-      if (typeof externalViewportRef === "function") externalViewportRef(node)
-      else if (externalViewportRef && "current" in externalViewportRef) {
-        ;(externalViewportRef as React.MutableRefObject<HTMLDivElement | null>).current = node
-      }
-    },
-    [externalViewportRef]
-  )
+  React.useImperativeHandle(externalViewportRef, () => viewportRef.current!, [])
   const [edges, setEdges] = React.useState({
     canUp: false,
     canDown: false,
@@ -121,7 +112,7 @@ export function ScrollMaskArea({
       {...props}
     >
       <div
-        ref={assignViewportRef}
+        ref={viewportRef}
         onScroll={(e) => {
           measure()
           onViewportScroll?.(e)

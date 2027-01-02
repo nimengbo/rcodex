@@ -26,44 +26,22 @@ final class DesktopUsage extends StatefulWidget {
   State<DesktopUsage> createState() => _DesktopUsageState();
 }
 
-final class _DesktopUsageState extends State<DesktopUsage>
-    with WidgetsBindingObserver {
+final class _DesktopUsageState extends State<DesktopUsage> {
   UsageAnalyticsController? _controller;
   _UsageTab _tab = _UsageTab.personal;
   UsagePeriod _period = UsagePeriod.sevenDays;
   UsageAnalyticsModel? _analytics;
-  int _request = 0;
   bool _loading = false;
   bool _refreshingPricing = false;
   String _error = '';
   bool _showRawSeries = true;
   bool _showEffectiveSeries = true;
-  // 鼠标移动只刷新读数，避免重建全年热力图和排行表。
-  final _hoveredTrend = ValueNotifier<UsageTrendPoint?>(null);
-  final _hoveredDay = ValueNotifier<UsageDailyActivityPoint?>(null);
-  bool _active = true;
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    final active = state == AppLifecycleState.resumed;
-    if (active != _active) setState(() => _active = active);
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _hoveredTrend.dispose();
-    _hoveredDay.dispose();
-    super.dispose();
-  }
+  UsageTrendPoint? _hoveredTrend;
+  UsageDailyActivityPoint? _hoveredDay;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _active =
-        WidgetsBinding.instance.lifecycleState == null ||
-        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     _initController();
   }
 
@@ -77,8 +55,8 @@ final class _DesktopUsageState extends State<DesktopUsage>
 
   void _initController() {
     _refreshingPricing = false;
-    _hoveredTrend.value = null;
-    _hoveredDay.value = null;
+    _hoveredTrend = null;
+    _hoveredDay = null;
     final data = widget.data;
     if (data == null) {
       _controller = null;
@@ -98,9 +76,6 @@ final class _DesktopUsageState extends State<DesktopUsage>
   }) async {
     final controller = _controller;
     if (controller == null) return;
-    _hoveredDay.value = null;
-    _hoveredTrend.value = null;
-    final request = ++_request;
     final cached = controller.peekCached(targetPeriod);
     setState(() {
       _analytics = cached;
@@ -108,12 +83,7 @@ final class _DesktopUsageState extends State<DesktopUsage>
       _error = '';
     });
     final res = await controller.load(targetPeriod, force: force);
-    if (!mounted ||
-        controller != _controller ||
-        request != _request ||
-        !res.fromCurrentEpoch) {
-      return;
-    }
+    if (!mounted || controller != _controller || !res.fromCurrentEpoch) return;
     setState(() {
       if (res.data != null) _analytics = res.data;
       _error = res.error ?? '';
@@ -125,6 +95,8 @@ final class _DesktopUsageState extends State<DesktopUsage>
     if (_period == next) return;
     setState(() {
       _period = next;
+      _hoveredTrend = null;
+      _hoveredDay = null;
     });
     unawaited(_loadAnalytics(next, force: false));
   }
@@ -162,213 +134,167 @@ final class _DesktopUsageState extends State<DesktopUsage>
 
     final analytics = _analytics;
 
-    return TickerMode(
-      enabled: _active && !MediaQuery.disableAnimationsOf(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: tokens.dark ? tokens.surfaceL1 : tokens.surfaceL1Rail,
-              border: Border(bottom: BorderSide(color: tokens.drawerHairline)),
-            ),
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildStickyHeader(tokens, analytics),
+        Expanded(
+          child: DesktopScrollEdgeFade(
+            key: ValueKey(_tab),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1184),
-                  child: _buildStickyHeader(analytics),
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: DesktopScrollEdgeFade(
-              key: ValueKey(_tab),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1152),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (_tab == _UsageTab.ranking)
-                          LeaderboardPanel(data: data)
-                        else if (_tab == _UsageTab.badges)
-                          UsageBadges(key: ObjectKey(data), data: data)
-                        else ...[
-                          if (_error.isNotEmpty) ...[
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: tokens.semantic(DesktopTone.danger).soft,
-                                borderRadius: BorderRadius.circular(
-                                  DesktopRadius.md,
-                                ),
+                  constraints: const BoxConstraints(maxWidth: 1152),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_tab == _UsageTab.ranking)
+                        LeaderboardPanel(data: data)
+                      else if (_tab == _UsageTab.badges)
+                        UsageBadges(key: ObjectKey(data), data: data)
+                      else ...[
+                        if (_error.isNotEmpty) ...[
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: tokens.semantic(DesktopTone.danger).soft,
+                              borderRadius: BorderRadius.circular(
+                                DesktopRadius.md,
                               ),
-                              child: Row(
-                                children: [
-                                  DesktopIcon(
-                                    DesktopGlyph.alertTriangle,
-                                    size: 16,
-                                    color: tokens
-                                        .semantic(DesktopTone.danger)
-                                        .foreground,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      '读取用量统计失败：$_error',
-                                      style: DesktopType.caption.copyWith(
-                                        color: tokens
-                                            .semantic(DesktopTone.danger)
-                                            .foreground,
-                                      ),
+                            ),
+                            child: Row(
+                              children: [
+                                DesktopIcon(
+                                  DesktopGlyph.alertTriangle,
+                                  size: 16,
+                                  color: tokens
+                                      .semantic(DesktopTone.danger)
+                                      .foreground,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '读取用量统计失败：$_error',
+                                    style: DesktopType.caption.copyWith(
+                                      color: tokens
+                                          .semantic(DesktopTone.danger)
+                                          .foreground,
                                     ),
                                   ),
-                                  DesktopButton(
-                                    kind: DesktopButtonKind.ghost,
-                                    height: 26,
-                                    onPressed: () =>
-                                        _loadAnalytics(_period, force: true),
-                                    child: const Text('重试'),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                          ],
-                          if (analytics == null && _loading)
-                            _buildSkeleton()
-                          else if (analytics != null) ...[
-                            UsageKpiGrid(analytics: analytics),
-                            const SizedBox(height: 16),
-                            _buildLayer2Grid(tokens, analytics),
-                            const SizedBox(height: 16),
-                            _buildHeatmapCard(tokens, analytics),
-                            const SizedBox(height: 16),
-                            // 排行组件内部按 700px 展示占比。扣除两侧各 16px
-                            // 卡片内边距后，窄表须保持在该阈值以内。
-                            LayoutBuilder(
-                              builder: (context, box) => Center(
-                                child: ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    maxWidth: box.maxWidth - 32 < 768
-                                        ? 728
-                                        : box.maxWidth,
-                                  ),
-                                  child: UsageRankingsCard(
-                                    analytics: analytics,
-                                  ),
                                 ),
-                              ),
+                                DesktopButton(
+                                  kind: DesktopButtonKind.ghost,
+                                  height: 26,
+                                  onPressed: () =>
+                                      _loadAnalytics(_period, force: true),
+                                  child: const Text('重试'),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 16),
-                            UsageDimensionsTabs(analytics: analytics),
-                          ],
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        if (analytics == null && _loading)
+                          _buildSkeleton()
+                        else if (analytics != null) ...[
+                          UsageKpiGrid(analytics: analytics),
+                          const SizedBox(height: 16),
+                          _buildLayer2Grid(tokens, analytics),
+                          const SizedBox(height: 16),
+                          _buildHeatmapCard(tokens, analytics),
+                          const SizedBox(height: 16),
+                          UsageRankingsCard(analytics: analytics),
+                          const SizedBox(height: 16),
+                          UsageDimensionsTabs(analytics: analytics),
                         ],
                       ],
-                    ),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
-  Widget _buildStickyHeader(UsageAnalyticsModel? analytics) {
+  Widget _buildStickyHeader(
+    RcodexDesktopTokens tokens,
+    UsageAnalyticsModel? analytics,
+  ) {
     final generatedClock = formatUsageClock(analytics?.generatedAt);
     return LayoutBuilder(
       builder: (context, c) {
-        final compact = c.maxWidth < 960;
-        final periods = DesktopSegmentedControl<UsagePeriod>(
-          height: 30,
-          value: _period,
-          onChanged: _selectPeriod,
-          options: [
-            for (final p in UsagePeriod.values)
-              (value: p, label: p.label, icon: null),
-          ],
-        );
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            DesktopPageHeader(
-              title: Row(
-                children: [
-                  if (c.maxWidth >= 520) ...[
-                    Text(
-                      '用量看板',
-                      style: DesktopType.title.copyWith(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                  ],
-                  DesktopSegmentedControl<_UsageTab>(
-                    height: 30,
-                    value: _tab,
-                    onChanged: (v) => setState(() => _tab = v),
-                    options: const [
-                      (value: _UsageTab.personal, label: '个人统计', icon: null),
-                      (value: _UsageTab.ranking, label: '排行榜', icon: null),
-                      (value: _UsageTab.badges, label: '成就', icon: null),
-                    ],
+        final compact = c.maxWidth < 780;
+        return DesktopPageHeader(
+          title: Row(
+            children: [
+              if (c.maxWidth >= 740) ...[
+                Text(
+                  '用量看板',
+                  style: DesktopType.title.copyWith(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
                   ),
-                ],
-              ),
-              actions: [
-                if (_tab == _UsageTab.personal) ...[
-                  if (!compact) periods,
-                  DesktopButton(
-                    kind: DesktopButtonKind.secondary,
-                    height: 28,
-                    tooltip: '同步价格',
-                    onPressed: _loading || _refreshingPricing
-                        ? null
-                        : _refreshPricing,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (_refreshingPricing)
-                          const DesktopSpinner(size: 13)
-                        else
-                          const DesktopIcon(DesktopGlyph.coins, size: 13),
-                        if (!compact) const SizedBox(width: 6),
-                        if (!compact)
-                          Text(_refreshingPricing ? '同步中…' : '同步价格'),
-                      ],
-                    ),
-                  ),
-                  DesktopButton.icon(
-                    tooltip: generatedClock.isEmpty
-                        ? '刷新'
-                        : '刷新（更新于 $generatedClock）',
-                    onPressed: _loading
-                        ? null
-                        : () => _loadAnalytics(_period, force: true),
-                    child: _loading
-                        ? const DesktopSpinner(size: 13)
-                        : const DesktopIcon(DesktopGlyph.refresh, size: 14),
-                  ),
-                ],
-              ],
-            ),
-            if (compact && _tab == _UsageTab.personal)
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
                 ),
-                child: periods,
+                const SizedBox(width: 12),
+              ],
+              DesktopSegmentedControl<_UsageTab>(
+                height: 30,
+                value: _tab,
+                onChanged: (v) => setState(() => _tab = v),
+                options: const [
+                  (value: _UsageTab.personal, label: '个人统计', icon: null),
+                  (value: _UsageTab.ranking, label: '排行榜', icon: null),
+                  (value: _UsageTab.badges, label: '成就', icon: null),
+                ],
               ),
+            ],
+          ),
+          actions: [
+            if (_tab == _UsageTab.personal) ...[
+              DesktopSegmentedControl<UsagePeriod>(
+                height: 30,
+                value: _period,
+                onChanged: _selectPeriod,
+                options: [
+                  for (final p in UsagePeriod.values)
+                    (value: p, label: p.label, icon: null),
+                ],
+              ),
+              DesktopButton(
+                kind: DesktopButtonKind.secondary,
+                height: 28,
+                tooltip: '同步价格',
+                onPressed: _loading || _refreshingPricing
+                    ? null
+                    : _refreshPricing,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_refreshingPricing)
+                      const DesktopSpinner(size: 13)
+                    else
+                      const DesktopIcon(DesktopGlyph.coins, size: 13),
+                    if (!compact) const SizedBox(width: 6),
+                    if (!compact) Text(_refreshingPricing ? '同步中…' : '同步价格'),
+                  ],
+                ),
+              ),
+              DesktopButton.icon(
+                tooltip: generatedClock.isEmpty
+                    ? '刷新'
+                    : '刷新（更新于 $generatedClock）',
+                onPressed: _loading
+                    ? null
+                    : () => _loadAnalytics(_period, force: true),
+                child: _loading
+                    ? const DesktopSpinner(size: 13)
+                    : const DesktopIcon(DesktopGlyph.refresh, size: 14),
+              ),
+            ],
           ],
         );
       },
@@ -380,6 +306,7 @@ final class _DesktopUsageState extends State<DesktopUsage>
     RcodexDesktopTokens tokens,
     UsageAnalyticsModel analytics,
   ) {
+    final hovered = _hoveredTrend;
     final trendCard = DesktopCard(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -396,17 +323,14 @@ final class _DesktopUsageState extends State<DesktopUsage>
                 children: [
                   Text('用量趋势', style: DesktopType.title.copyWith(fontSize: 14)),
                   const SizedBox(height: 2),
-                  ValueListenableBuilder(
-                    valueListenable: _hoveredTrend,
-                    builder: (context, hovered, _) => Text(
-                      hovered != null
-                          ? '${hovered.label} · 原始 ${formatExactTokens(hovered.rawTokens)} · 有效 ${formatExactTokens(hovered.effectiveTokens)}'
-                          : '悬停图表节点可查看单时段原始与有效 Token 明细',
-                      style: DesktopType.caption.copyWith(
-                        color: hovered != null
-                            ? tokens.textPrimary
-                            : tokens.textMuted,
-                      ),
+                  Text(
+                    hovered != null
+                        ? '${hovered.label} · 原始 ${formatExactTokens(hovered.rawTokens)} · 有效 ${formatExactTokens(hovered.effectiveTokens)}'
+                        : '悬停图表节点可查看单时段原始与有效 Token 明细',
+                    style: DesktopType.caption.copyWith(
+                      color: hovered != null
+                          ? tokens.textPrimary
+                          : tokens.textMuted,
                     ),
                   ),
                 ],
@@ -438,11 +362,10 @@ final class _DesktopUsageState extends State<DesktopUsage>
           ),
           const SizedBox(height: 12),
           UsageTrendChart(
-            key: ObjectKey(analytics),
             points: analytics.trend,
             showRaw: _showRawSeries,
             showEffective: _showEffectiveSeries,
-            onHoverPoint: (pt) => _hoveredTrend.value = pt,
+            onHoverPoint: (pt) => setState(() => _hoveredTrend = pt),
           ),
         ],
       ),
@@ -534,6 +457,7 @@ final class _DesktopUsageState extends State<DesktopUsage>
     RcodexDesktopTokens tokens,
     UsageAnalyticsModel analytics,
   ) {
+    final day = _hoveredDay;
     return DesktopCard(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -550,17 +474,14 @@ final class _DesktopUsageState extends State<DesktopUsage>
                       style: DesktopType.title.copyWith(fontSize: 14),
                     ),
                     const SizedBox(height: 2),
-                    ValueListenableBuilder(
-                      valueListenable: _hoveredDay,
-                      builder: (context, day, _) => Text(
-                        day != null
-                            ? '${day.date} · ${day.sessionCount} 次会话 · ${formatExactTokens(day.rawTokens)} Token'
-                            : '近 53 周每日交互强度（悬停方格查看当日用量）',
-                        style: DesktopType.caption.copyWith(
-                          color: day != null
-                              ? tokens.textPrimary
-                              : tokens.textMuted,
-                        ),
+                    Text(
+                      day != null
+                          ? '${day.date} · ${day.sessionCount} 次会话 · ${formatExactTokens(day.rawTokens)} Token'
+                          : '近 53 周每日交互强度（悬停方格查看当日用量）',
+                      style: DesktopType.caption.copyWith(
+                        color: day != null
+                            ? tokens.textPrimary
+                            : tokens.textMuted,
                       ),
                     ),
                   ],
@@ -575,7 +496,7 @@ final class _DesktopUsageState extends State<DesktopUsage>
           const SizedBox(height: 12),
           UsageActivityHeatmap(
             days: analytics.dailyActivity,
-            onHoverDay: (pt) => _hoveredDay.value = pt,
+            onHoverDay: (pt) => setState(() => _hoveredDay = pt),
           ),
         ],
       ),
@@ -588,7 +509,7 @@ final class _DesktopUsageState extends State<DesktopUsage>
         children: [
           for (var i = 0; i < 4; i++) ...[
             if (i > 0) const SizedBox(width: 12),
-            const Expanded(child: DesktopSkeleton(height: 132)),
+            const Expanded(child: DesktopSkeleton(height: 96)),
           ],
         ],
       ),

@@ -1,3 +1,4 @@
+import 'package:rcodex_protocol/models/session_followup_queue.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -3824,7 +3825,7 @@ class _ForegroundSyncGatewayApi extends GatewayApi {
   }
 
   @override
-  Future<RemoteSessionModel> steerSession(
+  Future<SteerSessionResult> steerSessionWithReceipt(
     AuthConfig config, {
     MessageQuoteRef? quote,
     required String sessionId,
@@ -3838,10 +3839,9 @@ class _ForegroundSyncGatewayApi extends GatewayApi {
     lastSteerPrompt = prompt;
     lastSteerDeliveryMode = deliveryMode;
     lastSteerClientMessageId = clientUserMessageId;
-    if (blockSteerSession) {
-      return _steeredSession.future;
-    }
-    return session;
+    return SteerSessionResult(
+      session: blockSteerSession ? await _steeredSession.future : session,
+    );
   }
 
   @override

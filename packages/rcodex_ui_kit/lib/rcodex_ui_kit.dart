@@ -4,7 +4,6 @@ export 'src/desktop_composer_kit.dart';
 export 'src/desktop_contour_backdrop.dart';
 export 'src/desktop_controls.dart';
 export 'src/desktop_sheet_shell.dart';
-export 'src/desktop_shimmer.dart' show DesktopShimmerText;
 export 'src/desktop_code_block.dart';
 export 'src/desktop_chart.dart';
 export 'src/desktop_drawer.dart';

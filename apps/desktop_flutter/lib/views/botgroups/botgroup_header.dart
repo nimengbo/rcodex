@@ -52,7 +52,6 @@ final class DesktopBotGroupHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = RcodexDesktopTokens.of(context);
     final activityByBot = {for (final a in liveActivities) a.botId: a};
     final sortedMembers = _sortMembers(group.members, activityByBot);
     final groupBusy = liveActivities.isNotEmpty;
@@ -63,19 +62,28 @@ final class DesktopBotGroupHeader extends StatelessWidget {
 
     final workspace = group.workspacePath?.trim().isNotEmpty == true;
     final summary = group.scheduleSummary;
-    final toggle = DesktopSegmentedControl<bool>(
-      value: flowOpen,
-      tooltips: flowOpen
-          ? const {false: '收起交互流看板'}
-          : const {true: '成员交互流看板'},
-      onChanged: (v) {
-        if (v != flowOpen) onToggleFlow();
-      },
-      options: const [
-        (value: false, label: '对话', icon: null),
-        (value: true, label: '交互流', icon: null),
-      ],
-      dots: hasWaiting ? {true: tokens.warmNotice} : const {},
+    final toggle = Semantics(
+      expanded: flowOpen,
+      child: DesktopButton(
+        height: 32,
+        selected: flowOpen,
+        tooltip: flowOpen ? '收起交互流看板' : '查看最近协作交互流',
+        onPressed: onToggleFlow,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 6,
+          children: [
+            const DesktopIcon(DesktopGlyph.workflow, size: 14),
+            Text(
+              groupBusy && !flowOpen ? '交互流 · ${liveActivities.length}' : '交互流',
+            ),
+            if (groupBusy)
+              GroupPulseDot(
+                tone: hasWaiting ? DesktopTone.warning : DesktopTone.info,
+              ),
+          ],
+        ),
+      ),
     );
     DesktopHeaderAction item(
       String label,
@@ -178,7 +186,7 @@ final class DesktopBotGroupHeader extends StatelessWidget {
               secondary: [
                 if (tiny)
                   item(
-                    flowOpen ? '对话' : '交互流',
+                    flowOpen ? '收起交互流' : '交互流',
                     DesktopGlyph.workflow,
                     onToggleFlow,
                     hasWaiting,

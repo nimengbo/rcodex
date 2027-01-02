@@ -32,8 +32,12 @@ class _DreamTrendChartState extends State<DreamTrendChart> {
       (m, p) => math.max(m, math.max(p.archivedSources, p.mergedClusters)),
     );
 
-    return DesktopSurface(
+    return Container(
       padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: tokens.card,
+        borderRadius: BorderRadius.circular(DesktopRadius.xl),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -69,12 +73,14 @@ class _DreamTrendChartState extends State<DreamTrendChart> {
           const SizedBox(height: 16),
           if (pts.isEmpty)
             const SizedBox(
-              height: 196,
-              child: Center(child: Text('暂无趋势数据', style: DesktopType.caption)),
+              height: 168,
+              child: Center(
+                child: Text('暂无趋势数据', style: DesktopType.caption),
+              ),
             )
           else ...[
             SizedBox(
-              height: 196,
+              height: 168,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -175,8 +181,12 @@ final class DreamSimilarityChart extends StatelessWidget {
     double markerX(double threshold) =>
         ((threshold - 0.60) / (1.0 - 0.60)).clamp(0.0, 1.0);
 
-    return DesktopSurface(
+    return Container(
       padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: tokens.card,
+        borderRadius: BorderRadius.circular(DesktopRadius.xl),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -213,14 +223,14 @@ final class DreamSimilarityChart extends StatelessWidget {
           const SizedBox(height: 16),
           if (buckets.isEmpty)
             const SizedBox(
-              height: 196,
+              height: 168,
               child: Center(
                 child: Text('暂无相似度分布数据', style: DesktopType.caption),
               ),
             )
           else
             SizedBox(
-              height: 196,
+              height: 168,
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final chartH = constraints.maxHeight - 22;
@@ -315,7 +325,7 @@ final class DreamSimilarityChart extends StatelessWidget {
                         height: chartH,
                         child: _DashedRule(
                           color: warning.base,
-                          labelColor: tokens.dark ? tokens.canvas : tokens.card,
+                          labelColor: Colors.white,
                           label: grayZoneMin.toStringAsFixed(2),
                         ),
                       ),
@@ -378,6 +388,7 @@ final class _DashedRule extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = RcodexDesktopTokens.of(context);
     return CustomPaint(
       painter: _DashedLinePainter(color),
       child: Align(
@@ -388,6 +399,7 @@ final class _DashedRule extends StatelessWidget {
           decoration: BoxDecoration(
             color: color,
             borderRadius: BorderRadius.circular(3),
+            border: Border.all(color: tokens.card),
           ),
           child: Text(
             label,

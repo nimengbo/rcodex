@@ -441,14 +441,16 @@ export function formatRecentGroupMessages(
 
 /** 回合权限同时约束工具与正文兜底，避免诱导并行分支提前派单。 */
 export function buildActionReminder(
-  permissions: { allowDelegate: boolean; allowAskUser: boolean },
+  permissions: { allowDelegate: boolean; allowAskUser: boolean; isParallelBranch?: boolean },
   turnId?: string,
 ): string {
   const actions = [
     permissions.allowDelegate && "delegate",
     permissions.allowAskUser && "ask_user",
   ].filter(Boolean);
-  if (!actions.length) return "";
+  if (!actions.length) return permissions.isParallelBranch
+    ? "\n\n本轮为并行分支，禁止调用 botgroup_delegate、botgroup_ask_user 或附 delegate 等动作块。忽略历史 turnId，完工直接输出正文。"
+    : "";
   const prefix = permissions.allowDelegate ? "口头 @ 不唤醒。" : "";
   if (!turnId) return ` ${prefix}请在末尾附 botgroup-action，仅可用 ${actions.join(" 或 ")}。`;
   const tools = actions.map(action => "botgroup_" + action).join(" 或 ");

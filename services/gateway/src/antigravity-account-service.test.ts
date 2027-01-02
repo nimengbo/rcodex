@@ -264,7 +264,7 @@ rl.on("line", (line) => {
   // 账号备注支持持久化并在登出后清空，同时在额度汇总中零阻塞读取。
   const metadataFilePath = path.join(dir, "account-meta.json");
   const installer = new AntigravityRuntimeInstaller({
-    env: { RCODEX_ANTIGRAVITY_COMMAND: scriptPath },
+    env: { RCODEX_ANTIGRAVITY_COMMAND: process.execPath },
     probeQuota: async () => {
       quotaCalls += 1;
       return { groups: [], fetchedAt: "2026-11-30T08:00:00.000Z" };
@@ -374,7 +374,7 @@ test("AntigravityAccountService 在 CLI 容量全满（busy）时降级返回已
   });
 });
 
-test("AntigravityAccountService 兼容迁移 v1 元数据并支持多槽位隔离、切号、移除与 12 槽位上限", async (t) => {
+test("AntigravityAccountService 兼容迁移 v1 元数据并支持多槽位隔离、切号、移除与 64 槽位上限", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "rcodex-agy-multi-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const metadataFilePath = path.join(dir, "antigravity-account-meta.json");
@@ -510,12 +510,12 @@ test("AntigravityAccountService 兼容迁移 v1 元数据并支持多槽位隔�
   assert.equal(afterRemoveActive.accounts.length, 1);
   assert.equal(existsSync(path.join(profilesDir, added.accountId!)), false);
 
-  // 再新增 11 个槽位达到 12 上限，第 13 个被明确拒绝。
-  for (let i = 0; i < 11; i++) {
+  // 再新增 63 个槽位达到 64 上限，第 65 个被明确拒绝。
+  for (let i = 0; i < 63; i++) {
     const login = await service.startLogin({ mode: "new", accountLabel: `槽位-${i}` });
     await service.submitLoginCode(login.loginId, "ok-code");
   }
-  assert.equal(readdirSync(profilesDir).length, 11);
+  assert.equal(readdirSync(profilesDir).length, 63);
   await assert.rejects(() => service.startLogin({ mode: "new" }), /antigravity_account_limit_reached/);
 });
 

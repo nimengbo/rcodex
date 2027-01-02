@@ -534,6 +534,7 @@ export function TaskBotsView({
   officeProfileOnly?: boolean
   onOpenExternalChat?: (botId: string) => void
 }) {
+  const [draft, setDraft] = React.useState("")
   const devOfficePreviewEnabled = useBuiltinCapabilityEnabled("builtin.office-preview", "dev")
   const [devPreviewReq, setDevPreviewReq] = React.useState<DevOfficePreviewRequest | null>(null)
   const openDevTaskBotOfficePreview = React.useCallback((req: OfficeTaskBotFilePreviewRequest) => {
@@ -558,7 +559,7 @@ export function TaskBotsView({
   const effectiveOfficeFilePreview =
     onOpenOfficeFilePreview ?? (devOfficePreviewEnabled ? openDevTaskBotOfficePreview : undefined)
   const onOpenOfficeFilePreviewRef = React.useRef(effectiveOfficeFilePreview)
-  onOpenOfficeFilePreviewRef.current = effectiveOfficeFilePreview
+  React.useLayoutEffect(() => { onOpenOfficeFilePreviewRef.current = effectiveOfficeFilePreview })
   const { t, isEnglish } = useI18n()
   const { catalog, loaded: catalogLoaded } = useModelCatalogState()
   const hasEnabledProvider = React.useMemo(
@@ -584,7 +585,6 @@ export function TaskBotsView({
     onConsumeWorkspaceModeRequest?.()
   }, [workspaceModeRequest, onConsumeWorkspaceModeRequest])
   const [subTab, setSubTab] = React.useState<SubTab>(officeProfileOnly ? "settings" : "chat")
-  const [draft, setDraft] = React.useState("")
   const draftRef = React.useRef(draft)
   React.useLayoutEffect(() => {
     draftRef.current = draft
@@ -3758,7 +3758,7 @@ export function TaskBotsView({
                                   <MessageScrollerItem key={msg.id} messageId={msg.id}>
                                     <GroupCallbackReceipt meta={msg.groupCallback} content={msg.content}
                                       onOpenArtifact={async (_, { source, file }) => {
-                                        const matched = matchFileViewers(source.fileName, userPluginsRef.current)
+                                        const matched = matchFileViewers(source.fileName, userPlugins)
                                         const preferred = resolvePreferredViewer(source.fileName, matched.enabledMatches)
                                         if (!preferred && file.previewKind === "binary") {
                                           await source.downloadOriginal()
@@ -3771,6 +3771,7 @@ export function TaskBotsView({
                                 )
                               }
                               const isUser = msg.role === "user"
+                              const retList = isUser ? [] : parseSessionReturnedAttachments(msg.returnedAttachments)
                               const isResetBoundary =
                                 activeBotChatThread?.contextResetBeforeMessageId === msg.id
                               return (
@@ -3909,59 +3910,52 @@ export function TaskBotsView({
                                             }
                                           />
                                         )}
-                                      {!isUser &&
-                                        (() => {
-                                          const retList = parseSessionReturnedAttachments(
-                                            msg.returnedAttachments
-                                          )
-                                          if (retList.length === 0) return null
-                                          return (
-                                            <SessionReturnedAttachmentsCard
-                                              attachments={retList}
-                                              truncatedCount={msg.returnedAttachmentsTruncatedCount}
-                                              onPreview={(att) =>
-                                                handleOpenBotFileLink(returnedFileSource(att)?.path ?? att.relativePath, att.name, { messageId: msg.id, threadId: activeBotChatThread?.id })
-                                              }
-                                              onDownload={(att: SessionReturnedAttachment) => {
-                                                const scope =
-                                                  att.scope === "taskbot_output"
-                                                    ? "home"
-                                                    : "workspace"
-                                                const downloadPath =
-                                                  att.scope === "taskbot_output" &&
-                                                  !att.relativePath.startsWith("outputs/")
-                                                    ? `outputs/${att.relativePath}`
-                                                    : att.relativePath
-                                                void gatewayApi
-                                                  .downloadTaskBotFile(
-                                                    activeBot.id,
-                                                    scope,
-                                                    downloadPath
-                                                  )
-                                                  .then((blob) => {
-                                                    const url = URL.createObjectURL(blob)
-                                                    const a = document.createElement("a")
-                                                    a.href = url
-                                                    a.download = att.name
-                                                    document.body.appendChild(a)
-                                                    a.click()
-                                                    a.remove()
-                                                    window.setTimeout(
-                                                      () => URL.revokeObjectURL(url),
-                                                      1000
-                                                    )
-                                                  })
-                                                  .catch(() => {
-                                                    handleOpenBotFileLink(
-                                                      returnedFileSource(att)?.path ?? att.relativePath,
-                                                      att.name,
-                                                      { messageId: msg.id, threadId: activeBotChatThread?.id }
-                                                    )
-                                                  })
-                                              }}
-                                            />
-                                          )
-                                        })()}
+                                      {retList.length > 0 && (
+                                        <SessionReturnedAttachmentsCard
+                                          attachments={retList}
+                                          truncatedCount={msg.returnedAttachmentsTruncatedCount}
+                                          onPreview={(att) =>
+                                            handleOpenBotFileLink(returnedFileSource(att)?.path ?? att.relativePath, att.name, { messageId: msg.id, threadId: activeBotChatThread?.id })
+                                          }
+                                          onDownload={(att: SessionReturnedAttachment) => {
+                                            const scope =
+                                              att.scope === "taskbot_output"
+                                                ? "home"
+                                                : "workspace"
+                                            const downloadPath =
+                                              att.scope === "taskbot_output" &&
+                                              !att.relativePath.startsWith("outputs/")
+                                                ? `outputs/${att.relativePath}`
+                                                : att.relativePath
+                                            void gatewayApi
+                                              .downloadTaskBotFile(
+                                                activeBot.id,
+                                                scope,
+                                                downloadPath
+                                              )
+                                              .then((blob) => {
+                                                const url = URL.createObjectURL(blob)
+                                                const a = document.createElement("a")
+                                                a.href = url
+                                                a.download = att.name
+                                                document.body.appendChild(a)
+                                                a.click()
+                                                a.remove()
+                                                window.setTimeout(
+                                                  () => URL.revokeObjectURL(url),
+                                                  1000
+                                                )
+                                              })
+                                              .catch(() => {
+                                                handleOpenBotFileLink(
+                                                  returnedFileSource(att)?.path ?? att.relativePath,
+                                                  att.name,
+                                                  { messageId: msg.id, threadId: activeBotChatThread?.id }
+                                                )
+                                              })
+                                          }}
+                                        />
+                                      )}
                                       {!isUser && Array.isArray(msg.groupDispatches) && msg.groupDispatches.length > 0 && (
                                         <TaskBotGroupDispatchCards
                                           botId={activeBot.id}

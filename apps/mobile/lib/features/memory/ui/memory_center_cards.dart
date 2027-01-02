@@ -197,7 +197,7 @@ class _MemoryEntryRow extends StatelessWidget {
                       ),
                       if (entry.hitCount > 0)
                         Text(
-                          '· ${BotMemoryText.memoryToolHitsCount(entry.hitCount)}',
+                          context.tr('· ${BotMemoryText.memoryToolHitsCount(entry.hitCount)}'),
                           style: meta,
                         ),
                       if (entry.isStale)

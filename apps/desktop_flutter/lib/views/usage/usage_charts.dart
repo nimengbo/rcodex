@@ -57,13 +57,19 @@ final class _UsageTrendChartState extends State<UsageTrendChart> {
       height: 220,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          // 优先放在指针右侧，越界时翻转；小容器内连同浮层宽度一起钳制。
-          final width = math.min(168.0, constraints.maxWidth);
-          final x = _hoverPos?.dx ?? 0;
-          final right = x + 14;
-          final maxLeft = constraints.maxWidth - width;
-          final tooltipLeft = (right <= maxLeft ? right : x - width - 14)
-              .clamp(0.0, maxLeft)
+          final showRight =
+              _hoverPos != null && _hoverPos!.dx < constraints.maxWidth * 0.58;
+          final tooltipLeft = (_hoverPos == null
+                  ? 56.0
+                  : (showRight
+                        ? (_hoverPos!.dx + 14).clamp(
+                            48.0,
+                            math.max(48.0, constraints.maxWidth - 190),
+                          )
+                        : (_hoverPos!.dx - 190).clamp(
+                            48.0,
+                            math.max(48.0, constraints.maxWidth - 190),
+                          )))
               .toDouble();
           return MouseRegion(
             onExit: (_) {
@@ -118,24 +124,25 @@ final class _UsageTrendChartState extends State<UsageTrendChart> {
                     top: 10,
                     left: tooltipLeft,
                     child: IgnorePointer(
-                      child: SizedBox(
-                        width: width,
-                        child: DesktopSurface(
-                          elevation: DesktopElevation.l4,
-                          radius: 10,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 168),
+                        child: Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
                             vertical: 8,
                           ),
-                          color: tokens.surfaceL4.withValues(alpha: 1),
+                          decoration: BoxDecoration(
+                            color: tokens.popover.withValues(alpha: 0.94),
+                            borderRadius: BorderRadius.circular(
+                              DesktopRadius.md,
+                            ),
+                          ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
                                 hovered.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                                 style: DesktopType.caption.copyWith(
                                   fontWeight: FontWeight.w600,
                                   color: tokens.textPrimary,
@@ -147,7 +154,7 @@ final class _UsageTrendChartState extends State<UsageTrendChart> {
                                 style: DesktopType.code.copyWith(
                                   fontFeatures: DesktopType.figures,
                                   fontSize: 11,
-                                  color: tokens.textPrimary,
+                                  color: tokens.chart1,
                                 ),
                               ),
                               Text(
@@ -155,7 +162,7 @@ final class _UsageTrendChartState extends State<UsageTrendChart> {
                                 style: DesktopType.code.copyWith(
                                   fontFeatures: DesktopType.figures,
                                   fontSize: 11,
-                                  color: tokens.textPrimary,
+                                  color: tokens.chart2,
                                 ),
                               ),
                               if (hovered.cacheHitRate != null)
@@ -222,8 +229,7 @@ final class _UsageTrendPainter extends CustomPainter {
     final gridPaint = Paint()
       ..color = gridColor
       ..strokeWidth = 1;
-    final labelStyle = DesktopType.code.copyWith(
-      fontFeatures: DesktopType.figures,
+    final labelStyle = DesktopType.code.copyWith(fontFeatures: DesktopType.figures,
       fontSize: 10,
       color: textColor,
     );
@@ -232,11 +238,7 @@ final class _UsageTrendPainter extends CustomPainter {
     for (var i = 0; i <= 3; i++) {
       final ratio = i / 3;
       final y = topPad + plotH * (1 - ratio);
-      canvas.drawLine(
-        Offset(leftPad, y),
-        Offset(leftPad + plotW, y),
-        gridPaint,
-      );
+      canvas.drawLine(Offset(leftPad, y), Offset(leftPad + plotW, y), gridPaint);
       final tickVal = (maxVal * ratio).round();
       final tp = TextPainter(
         text: TextSpan(text: formatCompactTokens(tickVal), style: labelStyle),
@@ -315,9 +317,9 @@ final class _UsageTrendPainter extends CustomPainter {
       )..layout();
       final x = (pt.dx - tp.width / 2).clamp(
         leftPad,
-        math.max(leftPad, leftPad + plotW - tp.width),
+        leftPad + plotW - tp.width,
       );
-      tp.paint(canvas, Offset(x.toDouble(), topPad + plotH + 6));
+      tp.paint(canvas, Offset(x, topPad + plotH + 6));
     }
 
     // 悬停参考线与节点圆点
@@ -389,7 +391,9 @@ final class UsageModelDonutChart extends StatelessWidget {
     }
 
     final top = nonZero.take(4).toList();
-    final restSum = nonZero.skip(4).fold<int>(0, (sum, r) => sum + r.rawTokens);
+    final restSum = nonZero
+        .skip(4)
+        .fold<int>(0, (sum, r) => sum + r.rawTokens);
     final slices = <({String label, int value, Color color})>[
       for (var i = 0; i < top.length; i++)
         (label: top[i].label, value: top[i].rawTokens, color: palette[i]),
@@ -418,8 +422,7 @@ final class UsageModelDonutChart extends StatelessWidget {
                 children: [
                   Text(
                     formatCompactTokens(total),
-                    style: DesktopType.code.copyWith(
-                      fontFeatures: DesktopType.figures,
+                    style: DesktopType.code.copyWith(fontFeatures: DesktopType.figures,
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                       color: tokens.textPrimary,
@@ -470,8 +473,7 @@ final class UsageModelDonutChart extends StatelessWidget {
                       const SizedBox(width: 6),
                       Text(
                         '${((s.value / math.max(1, total)) * 100).toStringAsFixed(1)}%',
-                        style: DesktopType.code.copyWith(
-                          fontFeatures: DesktopType.figures,
+                        style: DesktopType.code.copyWith(fontFeatures: DesktopType.figures,
                           fontSize: 11,
                           color: tokens.textMuted,
                         ),

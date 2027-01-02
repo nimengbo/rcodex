@@ -1,3 +1,4 @@
+import { waitForTestState } from "./test-support/wait.test.js";
 import { AccountFailoverCoordinator } from "./account-failover-coordinator.js";
 import { promisify } from "node:util";
 import { execFile } from "node:child_process";
@@ -1351,6 +1352,8 @@ test("TaskBotService 实时缓冲 tokenUsage 事件上限 128 条并在回合结
     assert.equal(turn2?.messages[3]?.usage?.totalTokens, 800);
 
     const bufferMap = (service as unknown as { capturedChatTokenUsageBySessionId: Map<string, SessionTimelineEntry[]> }).capturedChatTokenUsageBySessionId;
+    // 线程状态先落盘，绑定及用量缓冲在回合 finally 内释放。
+    await waitForTestState(() => service["runningChatTurns"].size === 0);
     assert.equal(bufferMap.size, 0);
   } finally {
     service.close();
@@ -2459,12 +2462,16 @@ test("置顶管理路由校验权限、类型和不存在的智能体，轻量�
 
 test("sendChatMessage 拦截组内成员异值模型覆盖并返回 409", async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-taskbot-mg-chat-"));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const store = new TaskBotStore(dir);
   const sessions = new FakeSessionManager();
   sessions.onStart = (_session, _input, helpers) => helpers.complete("ok");
   const service = new TaskBotService({ store, sessions });
-  t.after(() => service.close());
+  t.after(async () => {
+    await waitForTestState(() => service["runningChatTurns"].size === 0);
+    await service.waitForIdle();
+    service.close();
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
+  });
   await store.createBot({
     id: "grouped",
     name: "分组助手",

@@ -279,8 +279,10 @@ void main() {
         find.byKey(const ValueKey('drawer-category-tab-thumb')),
       );
       expect(tester.getSize(find.byType(DrawerCategoryTabs)).height, 44);
-      expect(trackRect.height, 40);
-      expect(thumbRect.height, 34);
+      expect(trackRect.height, .5);
+      expect(thumbRect.height, 2);
+      expect(thumbRect.width, 36);
+      expect(thumbRect.bottom, trackRect.bottom);
 
       final busyTileRect = tester.getRect(
         find.byKey(const ValueKey('drawer-botgroup-tile-group-busy')),

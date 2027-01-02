@@ -548,12 +548,12 @@ const runSessionsColdArchive = async (): Promise<void> => {
     });
     if (result.archivedCount > 0 || result.compactedCount > 0) {
       console.info(
-        `[gateway] sessions.json 维护完成：冷归档 ${result.archivedCount} 条、热摘要瘦身 ${result.compactedCount} 条，热列表剩余 ${result.remainingCount} 条`,
+        `[gateway] 会话库维护完成：冷归档 ${result.archivedCount} 条、热摘要瘦身 ${result.compactedCount} 条，热列表剩余 ${result.remainingCount} 条`,
       );
     }
   } catch (error) {
     console.warn(
-      "[gateway] sessions.json 冷归档跳过:",
+      "[gateway] 会话库冷归档跳过:",
       error instanceof Error ? error.message : String(error),
     );
   }
@@ -2032,6 +2032,7 @@ const gracefulShutdown = {
         new Promise((resolve) => setTimeout(resolve, 2_000)),
       ]);
     },
+    closePersistence: () => stores.persistence.close(),
   }),
   onError: (error) => {
     console.error(

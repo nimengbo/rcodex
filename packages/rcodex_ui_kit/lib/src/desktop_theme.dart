@@ -96,7 +96,7 @@ abstract final class DesktopMetrics {
 
 ThemeData rcodexDesktopTheme(
   Brightness brightness, {
-  DesktopAccent accent = DesktopAccent.vermilion,
+  DesktopAccent accent = DesktopAccent.graphite,
   Color? customColor,
 }) {
   final tokens = RcodexDesktopTokens(

@@ -1,4 +1,4 @@
-import { checkFileCache } from "./file-cache-test-helper.js";
+import { checkFileCache } from "./test-support/file-cache-test-helper.test.js";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import http from "node:http";

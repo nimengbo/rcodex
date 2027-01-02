@@ -328,6 +328,11 @@ void main() {
         },
       );
 
+      // 真实磁盘读取须在非虚拟时钟区完成，随后验证组件命中同一份缓存。
+      final restored = await tester.runAsync(
+        () => cache2.loadMediaBytes(_testConfig, '/taskbots/avatars/av-widget1234.png'),
+      );
+      expect(restored, orderedEquals(_samplePngBytes));
       await tester.pumpWidget(
         MaterialApp(
           theme: AppThemeFactory.warmPaper(),

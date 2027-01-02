@@ -1,3 +1,5 @@
+import { buildAppDailyActivity, localDayKey, type AppUsageDailyActivity } from "./app-usage-daily-activity.js";
+export type { AppUsageDailyActivity, AppUsageDailyActivityDay } from "./app-usage-daily-activity.js";
 import type { BuildConsoleUsageAnalyticsInput } from "./console-usage-analytics.js";
 import { eligibleLocalHistory, type LocalOrigin } from "./local-telemetry/local-history-analytics.js";
 import { inUsagePeriodRange, usageDateRange, usagePeriodRange, type UsagePeriodRange } from "./console-usage-period.js";
@@ -38,29 +40,6 @@ export interface AppUsageSourceBreakdownRow {
   sessionCount: number;
   tokens: number;
   sharePercent: number;
-}
-
-export interface AppUsageDailyActivityDay {
-  /** 本地日期 YYYY-MM-DD */
-  date: string;
-  /** 当日原始 Token 总量（非负整数） */
-  tokens: number;
-  /** 当日活跃会话数（老账本无 detailedHourlyBuckets 时为 0） */
-  sessionCount: number;
-}
-
-export interface AppUsageDailyActivity {
-  /** 固定 84 天（12 周，含今日），按 date 升序 */
-  windowDays: 84;
-  days: AppUsageDailyActivityDay[];
-  /** 连续活跃天数（tokens > 0；今日为 0 但昨日 > 0 时从昨日起算，避免清早归零） */
-  currentStreak: number;
-  /** 84 天窗口内最长连续活跃天数 */
-  longestStreak: number;
-  /** 84 天窗口内 tokens > 0 的天数 */
-  activeDays: number;
-  /** 84 天窗口内单日峰值（全为 0 时 null；同值取较新日期） */
-  peakDay: { date: string; tokens: number } | null;
 }
 
 export interface AppUsageHourlyBucket {
@@ -399,7 +378,7 @@ export function buildAppUsageSummary(input: Pick<BuildConsoleUsageAnalyticsInput
     .sort((a, b) => b.tokens - a.tokens);
 
   const providerBreakdown = buildProviderBreakdown(sessionRows);
-  const dailyActivity = buildAppDailyActivity(input.snapshot, rawBuckets, now, localDays);
+  const dailyActivity = buildAppDailyActivity(input.snapshot, rawBuckets, now, localDays, input.usageHistorySupplement);
 
   const estimatedCost: AppUsageEstimatedCost | undefined = input.pricingCatalog
     ? {
@@ -530,10 +509,6 @@ function floorHour(date: Date): Date {
   const value = new Date(date);
   value.setMinutes(0, 0, 0);
   return value;
-}
-
-function localDayKey(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 function localMonthKey(date: Date): string {
@@ -704,108 +679,6 @@ function aggregatePeriodRawBuckets(
       buckets: rhythmBuckets,
       peakHour,
     },
-  };
-}
-
-/** 固定聚合近 84 天（12 周含今日）每日活跃热力图与连续活跃统计，窗口独立于所选 period */
-function buildAppDailyActivity(
-  snapshot: UsageLedgerSnapshot,
-  rawBuckets: Array<[string, number]>,
-  now: Date,
-  localDays: Map<string, { tokens: number; sessions: Set<string> }>,
-): AppUsageDailyActivity {
-  const WINDOW_DAYS = 84 as const;
-  const todayStart = new Date(now);
-  todayStart.setHours(0, 0, 0, 0);
-  const nowMs = now.getTime();
-
-  const days: AppUsageDailyActivityDay[] = [];
-  const dayMap = new Map<string, AppUsageDailyActivityDay>();
-  for (let offset = WINDOW_DAYS - 1; offset >= 0; offset -= 1) {
-    const date = new Date(todayStart);
-    date.setDate(date.getDate() - offset);
-    const key = localDayKey(date);
-    const day: AppUsageDailyActivityDay = { date: key, tokens: 0, sessionCount: 0 };
-    days.push(day);
-    dayMap.set(key, day);
-  }
-
-  const detailedBuckets = Object.entries(snapshot.detailedHourlyBuckets ?? {});
-  if (detailedBuckets.length > 0) {
-    const dailySessionIds = new Map<string, Set<string>>();
-    for (const [hour, sessionBreakdowns] of detailedBuckets) {
-      const time = Date.parse(hour);
-      if (!Number.isFinite(time) || time > nowMs) continue;
-      const key = localDayKey(new Date(time));
-      const day = dayMap.get(key);
-      if (!day) continue;
-      for (const [sessionId, bd] of Object.entries(sessionBreakdowns)) {
-        const tokens = Math.max(0, Math.trunc(bd.totalTokens ?? 0));
-        day.tokens += tokens;
-        if (tokens > 0) {
-          let ids = dailySessionIds.get(key);
-          if (!ids) {
-            ids = new Set();
-            dailySessionIds.set(key, ids);
-          }
-          ids.add(sessionId);
-        }
-      }
-    }
-    for (const day of days) {
-      day.sessionCount = dailySessionIds.get(day.date)?.size ?? 0;
-    }
-  } else {
-    // 老账本无会话级小时桶时回退全局小时桶，不猜测每日活跃会话数
-    for (const [hour, tokens] of rawBuckets) {
-      const time = Date.parse(hour);
-      if (!Number.isFinite(time) || time > nowMs) continue;
-      const day = dayMap.get(localDayKey(new Date(time)));
-      if (!day) continue;
-      day.tokens += Math.max(0, Math.trunc(tokens));
-    }
-  }
-
-  for (const [key, local] of localDays) {
-    const day = dayMap.get(key);
-    if (!day) continue;
-    // 旧账本回退的 rawBuckets 已含本机增量。
-    if (detailedBuckets.length) day.tokens += local.tokens;
-    day.sessionCount += local.sessions.size;
-  }
-  let activeDays = 0;
-  let longestStreak = 0;
-  let run = 0;
-  let peakDay: { date: string; tokens: number } | null = null;
-  for (const day of days) {
-    if (day.tokens > 0) {
-      activeDays += 1;
-      run += 1;
-      if (run > longestStreak) longestStreak = run;
-      // 同值取较新日期（>= 判断）
-      if (!peakDay || day.tokens >= peakDay.tokens) {
-        peakDay = { date: day.date, tokens: day.tokens };
-      }
-    } else {
-      run = 0;
-    }
-  }
-
-  // 今日为 0 但昨日 > 0 时从昨日起算，避免清早尚未对话即误归零
-  let currentStreak = 0;
-  let idx = days[days.length - 1]!.tokens > 0 ? days.length - 1 : days.length - 2;
-  while (idx >= 0 && days[idx]!.tokens > 0) {
-    currentStreak += 1;
-    idx -= 1;
-  }
-
-  return {
-    windowDays: WINDOW_DAYS,
-    days,
-    currentStreak,
-    longestStreak,
-    activeDays,
-    peakDay,
   };
 }
 

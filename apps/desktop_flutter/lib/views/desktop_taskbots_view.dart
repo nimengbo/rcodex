@@ -24,7 +24,6 @@ import 'desktop_conversation_message.dart';
 import 'desktop_conversation_support.dart';
 import 'desktop_file_preview.dart';
 import 'desktop_memory_widgets.dart';
-import 'desktop_model_picker.dart';
 import 'desktop_taskbot_settings.dart';
 import 'desktop_taskbot_tags.dart';
 import 'desktop_taskbot_companion.dart';
@@ -35,7 +34,6 @@ import 'desktop_workspace_parts.dart'
     show DesktopAskUserCard, desktopRequestError;
 import 'local_files/quote_to_chat_store.dart';
 import 'shared/message_reedit_controller.dart';
-import 'taskbot_settings_api.dart';
 import 'taskbots/model_switch_banner.dart';
 import 'taskbots/taskbot_group_dispatch_capsule.dart';
 import 'taskbots/taskbot_group_dispatch_dialog.dart';
@@ -66,11 +64,9 @@ final class DesktopTaskBotsView extends StatefulWidget {
     this.onToggleDirectory,
     this.onOpenMarketplace,
     this.onOpenBotGroup,
-    this.settingsApiFor,
   });
 
   final DesktopData data;
-  final BotSettingsApi Function(String botId)? settingsApiFor;
   final bool foreground;
   final ValueChanged<DesktopEntry> onInspect;
   final ValueChanged<DesktopEntry?> onSelect;
@@ -86,7 +82,6 @@ final class DesktopTaskBotsView extends StatefulWidget {
 class _DesktopTaskBotsViewState extends State<DesktopTaskBotsView> {
   List<TaskBotModel>? _bots;
   TaskBotModel? _selectedBot;
-  int _modelRevision = 0;
   _TaskBotTab _tab = _TaskBotTab.chat;
   bool _showingModelGroups = false;
   final Map<String, String> _drafts = {};
@@ -292,22 +287,6 @@ class _DesktopTaskBotsViewState extends State<DesktopTaskBotsView> {
     return {'Authorization': 'Bearer $token'};
   }
 
-  void _acceptModel(TaskBotModel bot) {
-    final selected = _selectedBot;
-    if (!mounted || selected == null || selected.id != bot.id) return;
-    // 详情不含列表聚合的运行状态，标签也可能还在本地排队写入。
-    final updated = bot.copyWith(
-      tags: selected.tags,
-      stats: selected.stats,
-      runningChatCount: selected.runningChatCount,
-    );
-    setState(() {
-      _modelRevision++;
-      _selectedBot = updated;
-      _bots = [for (final item in _bots!) item.id == bot.id ? updated : item];
-    });
-  }
-
   Future<void> _load({bool silent = false}) async {
     if (_loading) {
       _reloadPending = true;
@@ -323,16 +302,11 @@ class _DesktopTaskBotsViewState extends State<DesktopTaskBotsView> {
     }
     try {
       final data = widget.data;
-      final revision = _modelRevision;
       final revisions = {
         for (final entry in _writers.entries) entry.key: entry.value.revision,
       };
       final loaded = await desktopActivityBots(data);
       if (!mounted || data != widget.data) return;
-      if (revision != _modelRevision) {
-        _reloadPending = true;
-        return;
-      }
       final bots = [
         for (final item in loaded)
           if (_writers[item.id] case final writer?
@@ -603,10 +577,6 @@ class _DesktopTaskBotsViewState extends State<DesktopTaskBotsView> {
                           data: widget.data,
                           bot: selectedBot,
                           foreground: widget.foreground,
-                          settingsApi: widget.settingsApiFor?.call(
-                            selectedBot.id,
-                          ),
-                          onModelSaved: _acceptModel,
                           initialDraft: _drafts[selectedBot.id],
                           onOpenBotGroup: widget.onOpenBotGroup,
                           onDraftChanged: (draft) {
@@ -617,9 +587,7 @@ class _DesktopTaskBotsViewState extends State<DesktopTaskBotsView> {
                             }
                           },
                           onInspect: () => widget.onInspect(selectedEntry),
-                          onBotChanged: () {
-                            if (mounted) unawaited(_load(silent: true));
-                          },
+                          onBotChanged: () => unawaited(_load(silent: true)),
                         ),
                         _TaskBotTab.reports => _TaskBotWorklogPane(
                           key: ValueKey('bot-reports-${selectedBot.id}'),
@@ -638,7 +606,6 @@ class _DesktopTaskBotsViewState extends State<DesktopTaskBotsView> {
                           bot: selectedBot,
                         ),
                         _TaskBotTab.config => DesktopTaskBotSettings(
-                          api: widget.settingsApiFor?.call(selectedBot.id),
                           tagPool: pool,
                           key: ValueKey((widget.data.endpoint, selectedBot.id)),
                           data: widget.data,
@@ -675,8 +642,6 @@ final class _TaskBotChatPane extends StatefulWidget {
     required this.foreground,
     required this.onInspect,
     required this.onBotChanged,
-    required this.onModelSaved,
-    this.settingsApi,
     this.initialDraft,
     this.onDraftChanged,
     this.onOpenBotGroup,
@@ -687,8 +652,6 @@ final class _TaskBotChatPane extends StatefulWidget {
   final bool foreground;
   final VoidCallback onInspect;
   final VoidCallback onBotChanged;
-  final ValueChanged<TaskBotModel> onModelSaved;
-  final BotSettingsApi? settingsApi;
   final String? initialDraft;
   final ValueChanged<String>? onDraftChanged;
   final ValueChanged<String>? onOpenBotGroup;
@@ -773,146 +736,6 @@ class _TaskBotChatPaneState extends State<_TaskBotChatPane> {
 
   String _modelKeyOf(TaskBotModel bot) =>
       '${bot.provider}|${bot.providerConfigId ?? ''}|${bot.model ?? ''}';
-
-  String? _modelError;
-  bool _modelPending = false;
-
-  Future<void> _changeModel(DesktopModelPickerValue next) async {
-    final original = widget.bot;
-    if (_modelPending || taskBotModelChanges(original, next).isEmpty) return;
-    final id = original.id;
-    final api = widget.settingsApi ?? BotSettingsApi(widget.data.endpoint, id);
-    final refresh = widget.onBotChanged;
-    setState(() {
-      _modelPending = true;
-      _modelError = null;
-    });
-    try {
-      // 列表模型未携带分组标记，临提交前取详情，避免按过期状态静默脱组。
-      final current = await api.fetch();
-      if (!mounted || widget.bot.id != id) return;
-      // 不将旧选择器里的供应商配置和另一窗口刚改过的模型拼到一起。
-      final patch = taskBotModelChanges(current.bot, next);
-      if (patch.isEmpty) {
-        widget.onModelSaved(current.bot);
-        return;
-      }
-      if (taskBotModelChanges(
-        current.bot,
-        taskBotModelValue(original),
-      ).isNotEmpty) {
-        widget.onModelSaved(current.bot);
-        setState(() => _modelError = '模型配置已变更，请重新选择。');
-        return;
-      }
-      if (current.grouped) {
-        if (!await confirmTaskBotDetach(context, current) || !mounted) return;
-        // 确认框停留期间，其他窗口可能已切换分组或模型。
-        final latest = await api.fetch();
-        if (!mounted || widget.bot.id != id) return;
-        if (!taskBotModelConfigMatches(current, latest)) {
-          widget.onModelSaved(latest.bot);
-          setState(() => _modelError = '模型配置已变更，请重新选择。');
-          return;
-        }
-        patch['detachFromModelGroup'] = true;
-      }
-      final saved = await api.update(patch);
-      if (mounted && widget.bot.id == id) {
-        widget.onModelSaved(saved.bot);
-      }
-      refresh();
-    } catch (_) {
-      if (mounted) setState(() => _modelError = '切换模型失败，请稍后重试。');
-    } finally {
-      if (mounted) setState(() => _modelPending = false);
-    }
-  }
-
-  Widget _modelNotice(bool running) {
-    if (running) {
-      return ModelSwitchBanner(
-        visible: _showModelSwitchBanner,
-        running: true,
-        onDismiss: () => setState(() => _showModelSwitchBanner = false),
-        onStartNewConversation: _restartChat,
-      );
-    }
-    return AnimatedSize(
-      duration: DesktopMotion.resolve(context, DesktopMotion.standard),
-      curve: DesktopMotion.easeOut,
-      alignment: Alignment.topCenter,
-      child: !_showModelSwitchBanner
-          ? const SizedBox.shrink()
-          : Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 768),
-                child: DesktopSurface(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  child: Wrap(
-                    spacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      const Text(
-                        '模型已切换，当前会话仍保留之前的上下文。',
-                        style: DesktopType.caption,
-                      ),
-                      DesktopButton(
-                        onPressed: _modelPending ? null : _restartChat,
-                        child: const Text('新开会话立即生效'),
-                      ),
-                      DesktopButton(
-                        onPressed: () =>
-                            setState(() => _showModelSwitchBanner = false),
-                        child: const Text('继续当前上下文'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-    );
-  }
-
-  Future<void> _restartChat() async {
-    if (_modelPending) return;
-    final ok = await showConfirmNewConversationForModelDialog(context);
-    if (!ok || !mounted) return;
-    final currentRunning =
-        _snapshot?.view.thread.status == 'running' || widget.bot.isRunning;
-    if (currentRunning) {
-      desktopToast(context, '任务运行中，请等待完成后再新开对话');
-      return;
-    }
-    try {
-      setState(() => _modelPending = true);
-      await desktopSharedApi(
-        widget.data,
-      ).clearTaskBotChat(widget.data.endpoint, widget.bot.id);
-      if (!mounted) return;
-      setState(() {
-        _showModelSwitchBanner = false;
-        _snapshot = null;
-        _receipt = null;
-        _draftQuote = null;
-        _forgetCandidates = null;
-        _modelError = null;
-      });
-      _reeditController.resetForContextChange();
-      _scrollCoordinator.reset(stickToBottom: true);
-      await _load(silent: true);
-    } catch (error) {
-      if (mounted) {
-        desktopToast(context, '新开对话失败：${desktopRequestError(error)}');
-      }
-    } finally {
-      if (mounted) setState(() => _modelPending = false);
-    }
-  }
 
   void _onReeditChanged() {
     if (mounted) setState(() {});
@@ -1654,8 +1477,44 @@ class _TaskBotChatPaneState extends State<_TaskBotChatPane> {
 
         return Column(
           children: [
-            _modelNotice(
-              view?.thread.status == 'running' || widget.bot.isRunning,
+            ModelSwitchBanner(
+              visible: _showModelSwitchBanner,
+              running: view?.thread.status == 'running' || widget.bot.isRunning,
+              onDismiss: () => setState(() => _showModelSwitchBanner = false),
+              onStartNewConversation: () => unawaited(() async {
+                final ok = await showConfirmNewConversationForModelDialog(
+                  context,
+                );
+                if (!ok || !mounted) return;
+                final currentRunning =
+                    _snapshot?.view.thread.status == 'running' ||
+                    widget.bot.isRunning;
+                if (currentRunning) {
+                  desktopToast(this.context, '任务运行中，请等待完成后再新开对话');
+                  return;
+                }
+                try {
+                  await desktopSharedApi(
+                    widget.data,
+                  ).clearTaskBotChat(widget.data.endpoint, widget.bot.id);
+                  if (!mounted) return;
+                  setState(() {
+                    _showModelSwitchBanner = false;
+                    _snapshot = null;
+                    _receipt = null;
+                    _draftQuote = null;
+                  });
+                  _reeditController.resetForContextChange();
+                  await _load(silent: true);
+                } catch (error) {
+                  if (mounted) {
+                    desktopToast(
+                      this.context,
+                      '新开对话失败：${desktopRequestError(error)}',
+                    );
+                  }
+                }
+              }()),
             ),
             if (view != null && view.activeTasks.isNotEmpty)
               Padding(
@@ -1985,33 +1844,8 @@ class _TaskBotChatPaneState extends State<_TaskBotChatPane> {
                           ),
                         ),
                       ),
-                      if (_modelError != null)
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 6),
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: tokens.semantic(DesktopTone.danger).soft,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            _modelError!,
-                            style: DesktopType.caption.copyWith(
-                              color: tokens
-                                  .semantic(DesktopTone.danger)
-                                  .foreground,
-                            ),
-                          ),
-                        ),
                       DesktopComposer(
-                        key: ValueKey(widget.bot.id),
                         data: widget.data,
-                        provider: widget.bot.provider,
-                        providerConfigId: widget.bot.providerConfigId,
-                        modelLabel: widget.bot.model ?? '',
-                        reasoningEffort: widget.bot.reasoningEffort ?? '',
-                        onModelValueChanged: _modelPending
-                            ? null
-                            : _changeModel,
                         initialDraft: widget.initialDraft,
                         prefillText: _prefillText,
                         prefillNonce: _prefillNonce,

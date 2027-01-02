@@ -1,3 +1,4 @@
+import { ensureImageWorkspaceIgnore } from "./image-workspace-ignore.js";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -86,6 +87,7 @@ export class FileSystemGeneratedImageCollector implements GeneratedImageCollecto
       input.sessionId,
     );
     fs.mkdirSync(destinationDirectory, { recursive: true });
+    ensureImageWorkspaceIgnore(input.workspacePath);
 
     const copiedRelativePaths: string[] = [];
     const newFiles = this.listImageFiles()

@@ -20,9 +20,6 @@ const hookEvents = {
 class BotSettings {
   BotSettings(BotJson json)
     : bot = TaskBotModel.fromJson(json),
-      modelConfigSource = json['modelConfigSource'] as String?,
-      modelGroupId = json['modelGroupId'] as String?,
-      modelGroupName = json['modelGroupName'] as String?,
       permission = permissionLabels.containsKey(json['permissionMode'])
           ? json['permissionMode'] as String
           : 'auto',
@@ -33,10 +30,6 @@ class BotSettings {
       webhook = json['webhook'] as BotJson? ?? const {};
 
   final TaskBotModel bot;
-  final String? modelConfigSource, modelGroupId, modelGroupName;
-  bool get grouped =>
-      modelConfigSource == 'group' ||
-      (modelGroupId?.trim().isNotEmpty ?? false);
   final String permission;
   final bool hasSecret;
   final String tokenPrefix;

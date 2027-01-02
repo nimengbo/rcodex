@@ -95,7 +95,7 @@ export function OfficeSplitResizer({
   onReset: () => void
 }) {
   const latestRatioRef = React.useRef(ratio)
-  latestRatioRef.current = ratio
+  React.useLayoutEffect(() => { latestRatioRef.current = ratio })
 
   const computeFromClientX = (clientX: number): number | null => {
     const container = containerRef.current

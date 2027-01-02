@@ -65,7 +65,7 @@ export function mediaBlocks(text: string): MediaBlock[] {
       const href = m[1].trim().replace(/^<|>$/g, "").split(/[?#]/)[0]
       const isValidSandboxAbs =
         /^sandbox:(?:\/\/(?:localhost)?(?=\/))?\/(?![\\/])[^?#]*$/i.test(href) &&
-        !/[\x00-\x1f\x7f]/.test(href)
+        !Array.from(href).some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
       if (
         !/\.(png|jpe?g|webp|gif)$/i.test(href) ||
         (!isValidSandboxAbs &&

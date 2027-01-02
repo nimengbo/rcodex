@@ -63,20 +63,12 @@ export interface OfficeTaskStreamProps {
  */
 export function OfficeTaskStream(props: OfficeTaskStreamProps) {
   const { activeBot, messages, thread, liveProcess, running } = props
-  const initialMsgIdsRef = React.useRef<{ threadId?: string; ids: Set<string>; seeded: boolean }>({
-    threadId: undefined,
-    ids: new Set(),
-    seeded: false,
-  })
-  if (initialMsgIdsRef.current.threadId !== thread?.id) {
-    initialMsgIdsRef.current = {
-      threadId: thread?.id,
-      ids: new Set(messages.map((m) => m.id)),
-      seeded: !props.chatLoading && messages.length > 0,
-    }
-  } else if (!initialMsgIdsRef.current.seeded && !props.chatLoading && messages.length > 0) {
-    initialMsgIdsRef.current.ids = new Set(messages.map((m) => m.id))
-    initialMsgIdsRef.current.seeded = true
+  const [initial, setInitial] = React.useState<{ id?: string; ids: Set<string>; seeded: boolean }>(
+    () => ({ ids: new Set(), seeded: false })
+  )
+  const ready = !props.chatLoading && messages.length > 0
+  if (initial.id !== thread?.id || (!initial.seeded && ready)) {
+    setInitial({ id: thread?.id, ids: new Set(messages.map((m) => m.id)), seeded: ready })
   }
 
   return (
@@ -128,9 +120,9 @@ export function OfficeTaskStream(props: OfficeTaskStreamProps) {
       ) : (
         messages.map((msg) => {
           const isFreshAi =
-            initialMsgIdsRef.current.seeded &&
+            initial.seeded &&
             msg.role !== "user" &&
-            !initialMsgIdsRef.current.ids.has(msg.id)
+            !initial.ids.has(msg.id)
           const bubble = (
             <OfficeEmployeeChatBubble
               key={msg.id}

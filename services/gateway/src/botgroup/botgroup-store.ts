@@ -387,15 +387,6 @@ export function resolvePendingAskFromMessages(
   return { pendingAsk: false, pendingAsks: [] };
 }
 
-// 每群仅保留最近 256 条带标识的用户消息定位，避免常规发送扫描消息正文。
-function indexClientMessage(index: BotGroupMessageIndex, message: BotGroupMessage): void {
-  const id = message.meta?.clientMessageId;
-  if (!id || message.senderType !== "user" || message.kind !== "chat") return;
-  const recent = index.recentClientMessages ??= [];
-  recent.push({ id, seq: message.seq });
-  if (recent.length > 256) recent.shift();
-}
-
 function defaultMessageIndex(nowIso: string): BotGroupMessageIndex {
   return {
     latestSeq: 0,
@@ -1115,7 +1106,6 @@ export class BotGroupStore {
     for (const msg of entries) {
       if (msg.seq <= index.latestSeq) continue;
       index.latestSeq = msg.seq;
-      indexClientMessage(index, msg);
       index.totalCount++;
       index.updatedAt = msg.createdAt;
       if (!isBotGroupProgressMessage(msg)) {
@@ -1450,7 +1440,6 @@ export class BotGroupStore {
 
       input.onAppended?.(nextSeq);
       index.latestSeq = nextSeq;
-      indexClientMessage(index, message);
       index.totalCount += 1;
       index.updatedAt = nowIso;
       const isInternalProgress = isBotGroupProgressMessage(message);

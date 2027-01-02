@@ -92,13 +92,11 @@ final class UsageKpiGrid extends StatelessWidget {
           runSpacing: gap,
           children: [
             for (final card in cards)
-              ConstrainedBox(
-                constraints: BoxConstraints.tightFor(
-                  width: cardWidth,
-                ).copyWith(minHeight: 132),
+              SizedBox(
+                width: cardWidth,
                 child: DesktopSurface(
-                  radius: 18,
-                  padding: const EdgeInsets.all(20),
+                  radius: DesktopRadius.xxl,
+                  padding: const EdgeInsets.all(14),
                   child: card,
                 ),
               ),
@@ -133,7 +131,7 @@ final class _KpiCard extends StatelessWidget {
     final tokens = RcodexDesktopTokens.of(context);
     final valueStyle = DesktopType.code.copyWith(
       fontFeatures: DesktopType.figures,
-      fontSize: 26,
+      fontSize: 32,
       fontWeight: FontWeight.w600,
       color: tokens.textPrimary,
     );
@@ -147,19 +145,15 @@ final class _KpiCard extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: DesktopType.caption.copyWith(
-                  height: 1.2,
-                  fontFeatures: DesktopType.figures,
-                  color: tokens.textMuted,
-                ),
+                style: DesktopType.caption.copyWith(color: tokens.textMuted),
               ),
             ),
             DesktopIcon(icon, size: 14, color: tokens.textMuted),
           ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         SizedBox(
-          height: MediaQuery.textScalerOf(context).scale(32),
+          height: MediaQuery.textScalerOf(context).scale(44),
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
@@ -177,11 +171,7 @@ final class _KpiCard extends StatelessWidget {
           subline,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: DesktopType.caption.copyWith(
-            height: 1.2,
-            fontFeatures: DesktopType.figures,
-            color: tokens.textSecondary,
-          ),
+          style: DesktopType.caption.copyWith(color: tokens.textSecondary),
         ),
         ...[
           const SizedBox(height: 2),
@@ -190,8 +180,6 @@ final class _KpiCard extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: DesktopType.caption.copyWith(
-              height: 1.2,
-              fontFeatures: DesktopType.figures,
               fontSize: 11,
               color: tokens.textMuted,
             ),

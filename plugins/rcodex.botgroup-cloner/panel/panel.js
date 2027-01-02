@@ -190,12 +190,10 @@
     activeTab: "export",
     groups: [],
     resources: null,
-    exportSeq: 0,
-    exportLoading: false,
+    exportGroupId: "",
     exportFormat: "markdown",
     exportData: null,
     importSourceMode: "local",
-    localSourceSeq: 0,
     template: null,
     groupName: "",
     groupDesc: "",
@@ -262,6 +260,7 @@
     $("btn-copy-export").textContent = t.copy;
     $("btn-download-export").textContent = t.download;
     $("btn-use-for-clone").textContent = t.useForClone;
+    $("export-empty").textContent = t.noGroups;
 
     $("src-local").textContent = t.srcLocal;
     $("src-json").textContent = t.srcJson;
@@ -276,10 +275,9 @@
     $("lbl-target-name").textContent = t.targetNameLabel;
     $("lbl-target-desc").textContent = t.targetDescLabel;
     $("lbl-policy-mode").textContent = t.policyModeLabel;
-    clonerSelect.configure($("target-policy-mode"), $("lbl-policy-mode"), [
-      { value: "shadow", label: t.policyShadow },
-      { value: "enforced", label: t.policyEnforced },
-    ], state.policyMode);
+    var policySelect = $("target-policy-mode");
+    policySelect.options[0].textContent = t.policyShadow;
+    policySelect.options[1].textContent = t.policyEnforced;
 
     $("sec-members-title").textContent = t.membersTitle;
     $("btn-reuse-all").textContent = t.reuseAll;
@@ -294,8 +292,6 @@
   }
 
   function switchTab(tab) {
-    if (tab !== state.activeTab) state.localSourceSeq++;
-    clonerSelect.close();
     state.activeTab = tab;
     var isExport = tab === "export";
     $("tab-export").classList.toggle("is-active", isExport);
@@ -307,8 +303,6 @@
   }
 
   function switchSourceMode(mode) {
-    if (mode !== state.importSourceMode) state.localSourceSeq++;
-    clonerSelect.close();
     state.importSourceMode = mode;
     var isLocal = mode === "local";
     $("src-local").classList.toggle("is-active", isLocal);
@@ -318,53 +312,58 @@
   }
 
   function populateGroupSelects() {
-    var items = state.groups.map(function (g) {
-      return { value: g.id, label: g.name, meta: " (" + g.memberCount + ")" };
-    });
-    ["export-group-select", "clone-source-select"].forEach(function (id) {
-      var button = $(id);
-      var current = items.find(function (item) { return item.value === button.value; }) || items[0];
-      clonerSelect.configure(button, button.labels[0], items, current ? current.value : "", tr().noGroups);
+    var selects = [$("export-group-select"), $("clone-source-select")];
+    selects.forEach(function (sel) {
+      var prev = sel.value;
+      sel.textContent = "";
+      if (state.groups.length === 0) {
+        var opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = tr().noGroups;
+        sel.appendChild(opt);
+        sel.disabled = true;
+        return;
+      }
+      sel.disabled = false;
+      state.groups.forEach(function (g) {
+        var opt = document.createElement("option");
+        opt.value = g.id;
+        opt.textContent = g.name + " (" + g.memberCount + ")";
+        sel.appendChild(opt);
+      });
+      if (prev && state.groups.some(function (g) { return g.id === prev; })) {
+        sel.value = prev;
+      } else {
+        sel.value = state.groups[0].id;
+      }
     });
     $("btn-load-source").disabled = state.groups.length === 0;
   }
 
-  function isCurrentExport(seq, groupId) {
-    return seq === state.exportSeq && groupId === $("export-group-select").value;
-  }
-
-  function currentExportData() {
-    var result = state.exportData;
-    return result && isCurrentExport(result.seq, result.groupId) ? result.data : null;
-  }
-
   function renderExportView() {
     var t = tr();
-    var data = currentExportData();
+    if (state.groups.length === 0) {
+      $("export-empty").classList.remove("is-hidden");
+      $("export-result").classList.add("is-hidden");
+      return;
+    }
+    $("export-empty").classList.add("is-hidden");
+    if (!state.exportData) {
+      $("export-result").classList.add("is-hidden");
+      return;
+    }
+    $("export-result").classList.remove("is-hidden");
+
     var isMd = state.exportFormat === "markdown";
     $("fmt-markdown").classList.toggle("is-active", isMd);
     $("fmt-json").classList.toggle("is-active", !isMd);
 
-    $("export-empty").textContent = state.exportLoading ? t.loading : t.noGroups;
-    $("export-empty").classList.toggle("is-hidden", !state.exportLoading && state.groups.length > 0);
-    $("export-result").classList.toggle("is-hidden", !data);
-    $("btn-copy-export").disabled = !data;
-    $("btn-download-export").disabled = !data;
-    $("btn-use-for-clone").disabled = !data;
-    if (!data) {
-      $("export-preview").textContent = "";
-      $("export-findings-list").textContent = "";
-      $("export-findings-summary").textContent = "";
-      $("export-sanitize-badge").textContent = "";
-      return;
-    }
-
     var badge = $("export-sanitize-badge");
-    var count = (data.sanitization && data.sanitization.redactedCount) || 0;
+    var count = (state.exportData.sanitization && state.exportData.sanitization.redactedCount) || 0;
     badge.textContent = count > 0 ? t.sanitizedCount(count) : t.sanitizedClean;
     badge.className = "badge " + (count > 0 ? "badge-warn" : "badge-ok");
 
-    var findings = (data.sanitization && data.sanitization.findings) || [];
+    var findings = (state.exportData.sanitization && state.exportData.sanitization.findings) || [];
     var box = $("export-findings-box");
     var list = $("export-findings-list");
     list.textContent = "";
@@ -381,8 +380,8 @@
     }
 
     $("export-preview").textContent = isMd
-      ? data.markdownText
-      : JSON.stringify(data.template, null, 2);
+      ? state.exportData.markdownText
+      : JSON.stringify(state.exportData.template, null, 2);
   }
 
   function safeFilenameBase(name) {
@@ -395,33 +394,19 @@
     return cleaned || "botgroup";
   }
 
-  // 刷新从请求群列表时就作废旧模板。即使连续刷新同一群，也只有最新一轮能提交结果。
-  function beginExport() {
-    var seq = ++state.exportSeq;
-    state.exportData = null;
-    state.exportLoading = true;
-    showGlobalBanner("");
-    renderExportView();
-    return seq;
-  }
-
-  function failExport(seq, groupId, err) {
-    if (!isCurrentExport(seq, groupId)) return;
-    state.exportLoading = false;
-    state.exportData = null;
-    renderExportView();
-    showGlobalBanner((err && err.message) || tr().errGeneric);
-  }
-
-  async function loadExportForGroup(groupId, seq = beginExport()) {
+  async function loadExportForGroup(groupId) {
+    if (!groupId) {
+      state.exportData = null;
+      renderExportView();
+      return;
+    }
+    state.exportGroupId = groupId;
     try {
-      var data = groupId ? await window.rcodex.botgroups.exportTemplate(groupId) : null;
-      if (!isCurrentExport(seq, groupId)) return;
-      state.exportLoading = false;
-      state.exportData = data ? { seq: seq, groupId: groupId, data: data } : null;
+      showGlobalBanner("");
+      state.exportData = await window.rcodex.botgroups.exportTemplate(groupId);
       renderExportView();
     } catch (err) {
-      failExport(seq, groupId, err);
+      showGlobalBanner((err && err.message) || tr().errGeneric);
     }
   }
 
@@ -513,7 +498,7 @@
     $("submit-error").classList.add("is-hidden");
     $("target-group-name").value = state.groupName;
     $("target-group-desc").value = state.groupDesc;
-    clonerSelect.setValue($("target-policy-mode"), state.policyMode);
+    $("target-policy-mode").value = state.policyMode;
 
     renderMemberCards();
     runPreviewImmediate(true);
@@ -686,27 +671,16 @@
       if (noteEl) renderMemberNotesInto(noteEl, res);
 
       if (plan.mode === "create" && plan.modelSelection) {
-        var effortSel = card.querySelector('[data-field="effort"]');
+        var effortSel = card.querySelector('select[data-field="effort"]');
         var nextEffort = plan.modelSelection.reasoningEffort || "";
-        if (effortSel && effortSel.value !== nextEffort) {
-          clonerSelect.setValue(effortSel, nextEffort);
+        if (effortSel && document.activeElement !== effortSel && effortSel.value !== nextEffort) {
+          effortSel.value = nextEffort;
         }
       }
     }
   }
 
-  function memberSelect(index, field, label, options, value, placeholder) {
-    var button = document.createElement("button");
-    button.id = "member-" + index + "-" + field;
-    button.dataset.field = field;
-    // 非空时保留可清空的默认项，空列表只显示占位文字。
-    if (options.length) options.unshift({ value: "", label: placeholder });
-    clonerSelect.configure(button, label, options, value || "", placeholder);
-    return button;
-  }
-
   function renderMemberCards() {
-    clonerSelect.close();
     var t = tr();
     var container = $("member-list");
     container.textContent = "";
@@ -788,13 +762,21 @@
         fReuse.className = "field";
         var lReuse = document.createElement("label");
         lReuse.textContent = t.reuseBotLabel;
-        var sReuse = memberSelect(idx, "reuse", lReuse, existingBots.map(function (b) {
-          return {
-            value: b.id,
-            label: b.name + (b.enabled === false ? t.disabledBotTag : "")
-              + " (" + b.provider + (b.model ? " / " + b.model : "") + ")",
-          };
-        }), plan.reuseBotId, t.selectPlaceholder);
+        var sReuse = document.createElement("select");
+        var phOpt = document.createElement("option");
+        phOpt.value = "";
+        phOpt.textContent = t.selectPlaceholder;
+        sReuse.appendChild(phOpt);
+        existingBots.forEach(function (b) {
+          var o = document.createElement("option");
+          o.value = b.id;
+          o.textContent =
+            b.name
+            + (b.enabled === false ? t.disabledBotTag : "")
+            + " (" + b.provider + (b.model ? " / " + b.model : "") + ")";
+          sReuse.appendChild(o);
+        });
+        sReuse.value = plan.reuseBotId || "";
         sReuse.addEventListener("change", function () {
           plan.reuseBotId = sReuse.value;
           schedulePreview();
@@ -825,10 +807,19 @@
         fProv.className = "field";
         var lProv = document.createElement("label");
         lProv.textContent = t.providerLabel;
+        var sProv = document.createElement("select");
+        var pOpt0 = document.createElement("option");
+        pOpt0.value = "";
+        pOpt0.textContent = t.selectPlaceholder;
+        sProv.appendChild(pOpt0);
+        providers.forEach(function (p) {
+          var o = document.createElement("option");
+          o.value = p.providerConfigId;
+          o.textContent = p.displayName + " (" + p.provider + ")";
+          sProv.appendChild(o);
+        });
         var curProvId = (plan.modelSelection && plan.modelSelection.providerConfigId) || "";
-        var sProv = memberSelect(idx, "provider", lProv, providers.map(function (p) {
-          return { value: p.providerConfigId, label: p.displayName + " (" + p.provider + ")" };
-        }), curProvId, t.selectPlaceholder);
+        sProv.value = curProvId;
         var activeProv = findProvider(curProvId);
 
         sProv.addEventListener("change", function () {
@@ -857,11 +848,21 @@
         fModel.className = "field";
         var lModel = document.createElement("label");
         lModel.textContent = t.modelLabel;
+        var sModel = document.createElement("select");
+        var mOpt0 = document.createElement("option");
+        mOpt0.value = "";
+        mOpt0.textContent = t.selectPlaceholder;
+        sModel.appendChild(mOpt0);
         var modelList = activeProv ? activeProv.models : [];
+        modelList.forEach(function (m) {
+          var o = document.createElement("option");
+          o.value = m.id;
+          o.textContent = m.label || m.id;
+          sModel.appendChild(o);
+        });
         var curModelId = (plan.modelSelection && plan.modelSelection.model) || "";
-        var sModel = memberSelect(idx, "model", lModel, modelList.map(function (m) {
-          return { value: m.id, label: m.label || m.id };
-        }), curModelId, t.selectPlaceholder);
+        sModel.value = curModelId;
+        sModel.disabled = !activeProv;
         sModel.addEventListener("change", function () {
           if (!activeProv) return;
           var chosen = activeProv.models.find(function (m) { return m.id === sModel.value; });
@@ -885,9 +886,20 @@
         fEffort.className = "field";
         var lEffort = document.createElement("label");
         lEffort.textContent = t.effortLabel;
-        var sEffort = memberSelect(idx, "effort", lEffort, efforts.map(function (ef) {
-          return { value: ef, label: ef };
-        }), plan.modelSelection && plan.modelSelection.reasoningEffort, t.effortDefault);
+        var sEffort = document.createElement("select");
+        sEffort.dataset.field = "effort";
+        var eOpt0 = document.createElement("option");
+        eOpt0.value = "";
+        eOpt0.textContent = t.effortDefault;
+        sEffort.appendChild(eOpt0);
+        efforts.forEach(function (ef) {
+          var o = document.createElement("option");
+          o.value = ef;
+          o.textContent = ef;
+          sEffort.appendChild(o);
+        });
+        sEffort.value = (plan.modelSelection && plan.modelSelection.reasoningEffort) || "";
+        sEffort.disabled = efforts.length === 0;
         sEffort.addEventListener("change", function () {
           if (!plan.modelSelection) return;
           plan.modelSelection.reasoningEffort = sEffort.value || null;
@@ -1026,25 +1038,29 @@
   }
 
   async function refreshAll() {
-    state.localSourceSeq++;
-    var groupId = $("export-group-select").value;
-    var seq = beginExport();
+    showGlobalBanner("");
     try {
       var results = await Promise.all([
         window.rcodex.botgroups.list(),
         window.rcodex.botgroups.getCloneResources(),
       ]);
-      if (!isCurrentExport(seq, groupId)) return;
       state.groups = Array.isArray(results[0]) ? results[0] : [];
       state.resources = results[1] || null;
       populateGroupSelects();
       renderPreviewSummary();
+      if (state.groups.length > 0) {
+        var targetId = state.exportGroupId && state.groups.some(function (g) { return g.id === state.exportGroupId; })
+          ? state.exportGroupId
+          : state.groups[0].id;
+        $("export-group-select").value = targetId;
+        await loadExportForGroup(targetId);
+      } else {
+        state.exportData = null;
+        renderExportView();
+      }
     } catch (err) {
-      failExport(seq, groupId, err);
-      return;
+      showGlobalBanner((err && err.message) || tr().errGeneric);
     }
-    // 列表可能已移除原群，使用选择器刷新后实际保留、回退或清空的值。
-    await loadExportForGroup($("export-group-select").value, seq);
   }
 
   function bindEvents() {
@@ -1065,11 +1081,10 @@
     });
 
     $("btn-copy-export").addEventListener("click", async function () {
-      var data = currentExportData();
-      if (!data) return;
+      if (!state.exportData) return;
       var text = state.exportFormat === "markdown"
-        ? data.markdownText
-        : JSON.stringify(data.template, null, 2);
+        ? state.exportData.markdownText
+        : JSON.stringify(state.exportData.template, null, 2);
       try {
         await window.rcodex.ui.copyText(text);
         await window.rcodex.ui.notify({ level: "success", message: tr().copiedOk });
@@ -1079,14 +1094,13 @@
     });
 
     $("btn-download-export").addEventListener("click", async function () {
-      var data = currentExportData();
-      if (!data) return;
+      if (!state.exportData) return;
       var isMd = state.exportFormat === "markdown";
-      var base = safeFilenameBase(data.template && data.template.group && data.template.group.name);
+      var base = safeFilenameBase(state.exportData.template && state.exportData.template.group && state.exportData.template.group.name);
       var filename = base + "-template." + (isMd ? "md" : "json");
       var content = isMd
-        ? data.markdownText
-        : JSON.stringify(data.template, null, 2);
+        ? state.exportData.markdownText
+        : JSON.stringify(state.exportData.template, null, 2);
       try {
         await window.rcodex.ui.downloadFile({
           filename: filename,
@@ -1100,34 +1114,23 @@
     });
 
     $("btn-use-for-clone").addEventListener("click", function () {
-      var data = currentExportData();
-      if (!data || !data.template) return;
+      if (!state.exportData || !state.exportData.template) return;
       switchTab("import");
       switchSourceMode("local");
-      clonerSelect.setValue($("clone-source-select"), $("export-group-select").value);
-      loadTemplateIntoEditor(data.template, true);
+      loadTemplateIntoEditor(state.exportData.template, true);
     });
 
     $("src-local").addEventListener("click", function () { switchSourceMode("local"); });
     $("src-json").addEventListener("click", function () { switchSourceMode("json"); });
 
-    // 导入页也可发起导出请求。切换来源后，迟到的本机模板不能覆盖新克隆的草稿。
-    $("clone-source-select").addEventListener("change", function () {
-      state.localSourceSeq++;
-    });
     $("btn-load-source").addEventListener("click", async function () {
       var groupId = $("clone-source-select").value;
       if (!groupId) return;
-      var seq = ++state.localSourceSeq;
-      function isCurrentSource() {
-        return seq === state.localSourceSeq && groupId === $("clone-source-select").value;
-      }
       try {
         showGlobalBanner("");
         var exported = await window.rcodex.botgroups.exportTemplate(groupId);
-        if (isCurrentSource()) loadTemplateIntoEditor(exported.template, true);
+        loadTemplateIntoEditor(exported.template, true);
       } catch (err) {
-        if (!isCurrentSource()) return;
         showGlobalBanner((err && err.message) || tr().errGeneric);
       }
     });
@@ -1311,7 +1314,6 @@
     bindEvents();
     var ctx = await window.rcodex.ui.getContext();
     state.lang = ctx && /^en/i.test(String(ctx.locale || "")) ? "en" : "zh";
-    document.documentElement.lang = state.lang;
     applyTheme((ctx && ctx.theme) || "light", ctx && ctx.themeTokens);
     applyStaticCopy();
 

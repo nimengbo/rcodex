@@ -1010,7 +1010,6 @@
   .rc-send-ready-pulse,
   .rc-composer-aux-enter,
   .rc-composer-beam-ring,
-  .rc-composer-beam-ring::before,
   .rc-composer-top-shimmer,
   .rc-composer-pointer-glow,
   .rc-send-arrow-launch,
@@ -1056,6 +1055,12 @@
   [data-slot="sheet-content"][data-ending-style] {
     translate: 0 0 !important;
     transform: none !important;
+  }
+  .rc-bg-shimmer {
+    background-image: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    color: var(--foreground);
   }
 }
 
@@ -1242,38 +1247,27 @@
 
 @keyframes rc-bg-shimmer {
   from {
-    background-position: 100% 0;
+    background-position: 120% 0;
   }
   to {
-    background-position: 0% 0;
+    background-position: -100% 0;
   }
 }
 
-/* 整轮覆盖文字，首尾亮带均在文字外，避免下一块背景提前闪入。 */
 .rc-bg-shimmer {
   background-image: linear-gradient(
     100deg,
     color-mix(in oklch, var(--foreground) 72%, transparent) 0%,
-    color-mix(in oklch, var(--foreground) 72%, transparent) 40%,
+    color-mix(in oklch, var(--foreground) 72%, transparent) 36%,
     var(--primary) 50%,
-    color-mix(in oklch, var(--foreground) 72%, transparent) 60%,
+    color-mix(in oklch, var(--foreground) 72%, transparent) 64%,
     color-mix(in oklch, var(--foreground) 72%, transparent) 100%
   );
-  background-size: 300% 100%;
-  background-repeat: no-repeat;
+  background-size: 220% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   animation: rc-bg-shimmer 2.2s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .rc-bg-shimmer {
-    background-image: none;
-    -webkit-background-clip: border-box;
-    background-clip: border-box;
-    color: var(--foreground);
-  }
 }
 
 /* 收起态接力摘要条微动流光箭头（仅协作进行中 3px 轻柔右移呼吸） */
@@ -2455,7 +2449,6 @@
 :root[data-window-inactive="1"] .rc-office-pulse,
 :root[data-window-inactive="1"] .rc-office-skel,
 :root[data-window-inactive="1"] .rc-composer-beam-ring,
-:root[data-window-inactive="1"] .rc-composer-beam-ring::before,
 :root[data-window-inactive="1"] .rc-composer-top-shimmer,
 :root[data-window-inactive="1"] .animate-pulse,
 :root[data-window-inactive="1"] .animate-ping,
@@ -2756,7 +2749,13 @@
   }
 }
 
-/* ===== Console 主输入框精工浮台丝光 ===== */
+/* ===== Console 主输入框精工浮台丝光（方案 A · CSS @property 渐进增强） ===== */
+@property --rc-composer-beam-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
 :root {
   --rc-composer-accent: var(--brand-dot);
   --rc-composer-accent-2: color-mix(in oklch, var(--brand-dot) 72%, #ffd7c2);
@@ -2873,46 +2872,48 @@
     inset: 0;
     z-index: 1;
     border-radius: inherit;
-    overflow: hidden;
     pointer-events: none;
     opacity: 0;
     transition: opacity 320ms ease;
-  }
-
-  /* 按边框弧长移动，避免宽输入框两侧的光点突然加速。 */
-  .rc-composer-beam-ring::before {
-    content: "";
-    position: absolute;
-    width: 120px;
-    height: 120px;
-    background: radial-gradient(
-      circle 60px,
-      var(--rc-composer-accent-2),
-      var(--rc-composer-accent) 25%,
-      transparent 100%
+    background: conic-gradient(
+      from var(--rc-composer-beam-angle),
+      transparent 0deg,
+      transparent 230deg,
+      color-mix(in oklch, var(--rc-composer-accent) 22%, transparent) 270deg,
+      var(--rc-composer-accent) 318deg,
+      var(--rc-composer-accent-2) 340deg,
+      transparent 360deg
     );
-    offset-path: inset(0 round var(--radius-2xl));
-    offset-anchor: 50% 50%;
-    offset-rotate: 0deg;
-    animation: rc-composer-beam-orbit 3.6s linear infinite;
-    animation-play-state: paused;
-  }
-
-  .rc-composer-shell[data-dock-joined="true"] .rc-composer-beam-ring::before {
-    offset-path: inset(0 round 0 0 var(--radius-2xl) var(--radius-2xl));
   }
 
   .rc-composer-shell[data-busy="true"] .rc-composer-beam-ring {
     opacity: 1;
-  }
-
-  .rc-composer-shell[data-busy="true"] .rc-composer-beam-ring::before {
-    animation-play-state: running;
+    animation: rc-composer-beam-spin 3.2s linear infinite;
   }
 
   .rc-composer-top-shimmer {
+    position: absolute;
+    top: 0;
+    left: 16px;
+    right: 16px;
+    z-index: 4;
+    height: 1.5px;
+    border-radius: 999px;
+    pointer-events: none;
     opacity: 0;
-    animation: none;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in oklch, var(--rc-composer-accent) 72%, transparent),
+      transparent
+    );
+    transform: translateX(-45%);
+    transition: opacity 250ms ease;
+  }
+
+  .rc-composer-shell[data-busy="true"] .rc-composer-top-shimmer {
+    opacity: 0.75;
+    animation: rc-composer-shimmer-glide 2.8s ease-in-out infinite;
   }
 
   .rc-composer-drag-overlay {
@@ -2940,9 +2941,16 @@
   }
 }
 
-@keyframes rc-composer-beam-orbit {
-  from { offset-distance: 0%; }
-  to { offset-distance: 100%; }
+@keyframes rc-composer-beam-spin {
+  to {
+    --rc-composer-beam-angle: 360deg;
+  }
+}
+
+@keyframes rc-composer-shimmer-glide {
+  0% { transform: translateX(-48%); opacity: 0.25; }
+  50% { transform: translateX(48%); opacity: 0.9; }
+  100% { transform: translateX(-48%); opacity: 0.25; }
 }
 
 @keyframes rc-send-arrow-launch {
@@ -2979,7 +2987,6 @@
   .rc-composer-shell,
   .rc-composer-pointer-glow,
   .rc-composer-beam-ring,
-  .rc-composer-beam-ring::before,
   .rc-composer-top-shimmer,
   .rc-composer-drag-overlay {
     transition: none !important;
@@ -2988,7 +2995,6 @@
     background: color-mix(in oklch, var(--rc-composer-accent) 55%, var(--border));
   }
   .rc-composer-shell[data-busy="true"] .rc-composer-beam-ring,
-  .rc-composer-shell[data-busy="true"] .rc-composer-beam-ring::before,
   .rc-composer-shell[data-busy="true"] .rc-composer-top-shimmer,
   .rc-composer-shell:hover .rc-composer-pointer-glow {
     opacity: 0 !important;

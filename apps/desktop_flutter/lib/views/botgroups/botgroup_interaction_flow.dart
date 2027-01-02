@@ -41,6 +41,7 @@ final class BotGroupInteractionFlowPanel extends StatefulWidget {
 class _BotGroupInteractionFlowPanelState
     extends State<BotGroupInteractionFlowPanel>
     with SingleTickerProviderStateMixin {
+  final _panelFocus = FocusNode();
   final _hScroll = ScrollController();
   final _vScroll = ScrollController();
   late final AnimationController _beamController;
@@ -59,6 +60,8 @@ class _BotGroupInteractionFlowPanelState
   @override
   void initState() {
     super.initState();
+    // 即使输入框已聚焦，也让刚展开的看板接收 Esc。
+    _panelFocus.requestFocus();
     _beamController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1550),
@@ -104,6 +107,7 @@ class _BotGroupInteractionFlowPanelState
   @override
   void dispose() {
     _hoverTimer?.cancel();
+    _panelFocus.dispose();
     _hScroll.dispose();
     _vScroll.dispose();
     _beamController.dispose();
@@ -154,6 +158,31 @@ class _BotGroupInteractionFlowPanelState
     });
   }
 
+  Widget _withPanelFocus({required Widget child, int? focusedSeq}) {
+    return Focus(
+      focusNode: _panelFocus,
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        if (event.logicalKey == LogicalKeyboardKey.escape) {
+          if (_lockedNodeId != null) {
+            setState(() => _lockedNodeId = null);
+          } else {
+            widget.onClose();
+          }
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.space &&
+            focusedSeq != null) {
+          widget.onClose();
+          widget.onJumpToSeq(focusedSeq);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final rounds = _cachedRounds;
@@ -161,7 +190,7 @@ class _BotGroupInteractionFlowPanelState
     final disableAnimations = !DesktopMotion.shouldRunAmbientLoop(context);
 
     if (rounds.isEmpty || _cachedActiveRound == null || _cachedLayout == null) {
-      return _buildEmptyPanel(tokens);
+      return _withPanelFocus(child: _buildEmptyPanel(tokens));
     }
 
     final activeRound = _cachedActiveRound!;
@@ -190,26 +219,8 @@ class _BotGroupInteractionFlowPanelState
         ? activeRound.nodes.where((n) => n.id == _previewNodeId).firstOrNull
         : null;
 
-    return Focus(
-      autofocus: true,
-      onKeyEvent: (_, event) {
-        if (event is! KeyDownEvent) return KeyEventResult.ignored;
-        if (event.logicalKey == LogicalKeyboardKey.escape) {
-          if (_lockedNodeId != null) {
-            setState(() => _lockedNodeId = null);
-          } else {
-            widget.onClose();
-          }
-          return KeyEventResult.handled;
-        }
-        if (event.logicalKey == LogicalKeyboardKey.space &&
-            focusedNode?.seq != null) {
-          widget.onClose();
-          widget.onJumpToSeq(focusedNode!.seq!);
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
+    return _withPanelFocus(
+      focusedSeq: focusedNode?.seq,
       child: Material(
         color: Colors.transparent,
         child: ConstrainedBox(

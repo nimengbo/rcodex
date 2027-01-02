@@ -26,7 +26,8 @@ Future<BoardJump?> openBoard(
   String? group,
 }) async {
   if (group != null) {
-    final result = await showModalBottomSheet<BoardJump>(
+    final result = await showAppModalBottomSheet<BoardJump>(
+      fullWidth: true,
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

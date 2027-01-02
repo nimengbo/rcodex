@@ -268,12 +268,17 @@ test("全局分布式熔断拦截 /auth/token-login 并保护合法 Token、WS �
     });
     validWs.terminate();
 
-    const wrongTokenStatus = await new Promise<number | undefined>((resolve) => {
-      const badWs = new WebSocket(`ws://127.0.0.1:${addr.port}${wsPath}?token=wrong-token`);
-      badWs.once("unexpected-response", (_req, response) => resolve(response.statusCode));
-      badWs.once("error", () => {});
+    const wrongTokenStatus = (headers: Record<string, string>) => new Promise<number | undefined>((resolve, reject) => {
+      const badWs = new WebSocket(`ws://127.0.0.1:${addr.port}${wsPath}?token=wrong-token`, { headers });
+      badWs.once("unexpected-response", (_req, response) => {
+        response.resume();
+        resolve(response.statusCode);
+      });
+      badWs.once("error", reject);
     });
-    assert.equal(wrongTokenStatus, 429);
+    // 代理转发的公网请求仍被熔断，回环地址仅豁免全局熔断，错误令牌必须被拒绝。
+    assert.equal(await wrongTokenStatus({ "x-real-ip": "203.0.113.251" }), 429);
+    assert.equal(await wrongTokenStatus({}), 401);
   }
 
   // 5. 全局熔断期间：管理员仍可通过 POST /auth/login（账号+密码+验证码）成功逃生

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -200,6 +201,10 @@ Future<void> waitUntil(WidgetTester tester, bool Function() ready) async {
 Finder message(int i) => find.byKey(ValueKey('taskbot-msg-m$i'));
 
 void main() {
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('com.llfbandit.record/messages'), (_) async => null);
+  });
   final overrides = HttpOverrides.current;
   setUpAll(() {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -254,7 +259,13 @@ void main() {
     chat.add('定时结果', role: 'assistant');
     chat.messages.last['createdAt'] = '2026-12-02T00:00:00Z';
     await check(result: true);
+    await waitUntil(tester, () => message(2).evaluate().isNotEmpty);
     await tester.pumpWidget(const SizedBox.shrink());
+    // 允许排队的快照请求在回环服务关闭前完成。
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
+      await tester.pump();
+    }
   });
 
   test('过程页拒收错轮、缺号和停滞，重放只追加一次，步骤只更新自身', () async {
@@ -357,13 +368,18 @@ void main() {
       chat.socket.refresh();
       final last = '完整步骤114 ${'长标题' * 12}';
       await waitUntil(tester, () => find.text(last).evaluate().isNotEmpty);
-      expect(tester.widget<Text>(find.text(last)).maxLines, 2);
+      expect(tester.widget<Text>(find.text(last)).maxLines, 1);
       await tester.tap(find.text(last));
       await tester.pump();
-      expect(tester.widget<Text>(find.text(last)).maxLines, isNull);
-      await tester.tap(find.text(last));
+      await tester.pump(const Duration(milliseconds: 500));
+      final detail = find.byWidgetPredicate((w) => w is SelectableText && w.data == last);
+      expect(detail, findsOneWidget);
+      expect(tester.widget<SelectableText>(detail).maxLines, isNull);
+      await tester.tap(find.text(last).first);
       await tester.pump();
-      expect(tester.widget<Text>(find.text(last)).maxLines, 2);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(detail, findsNothing);
+      expect(tester.widget<Text>(find.text(last)).maxLines, 1);
       expect(chat.processReads.map((r) => r.queryParameters['after']), [
         '0',
         '100',

@@ -148,7 +148,6 @@
   .trail-composer [data-slot="input-group-control"]:empty::before { color: var(--muted-foreground); }
 
   .trail-header .trail-tools { white-space: nowrap; }
-  .trail-header .trail-tools > button { padding: 0; }
   .trail-chat-list time { font-size: 11.5px; }
   .trail-chat-list .trail-item { border-radius: var(--radius-xl); }
   .trail-header .trail-browser { position: relative; padding: 0; }
@@ -203,7 +202,8 @@
     color: var(--foreground);
     background: var(--muted);
   }
-  .trail-tools > button {
+  /* 浏览器入口在顶栏隐藏文字，其他图文按钮按内容撑开。 */
+  .trail-tools > button:is([data-size^="icon"], .trail-browser) {
     width: 32px;
     height: 32px;
     padding: 0;

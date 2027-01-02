@@ -21,7 +21,7 @@ import {
   verifyScopedApprovalToken,
   type ScopedApprovalRequest,
   type ScopedApprovalToken,
-} from "./botgroup-delivery-gates.js";
+} from "../test-support/botgroup-delivery-gates.test.js";
 
 const FULL_SHA_A = "a1b2c3d4e1234567890abcdef1234567890abcde";
 const FULL_SHA_B = "1a2b3c4d5e6f7890abcdef1234567890abcdef12";
@@ -536,7 +536,7 @@ test("跨进程并发互斥：多独立 Node 子进程同时抢消费同一 toke
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rcodex-gate-multiproc-"));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
   const storeFile = path.join(tmpDir, "multiproc-tokens.json");
-  const modulePath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "botgroup-delivery-gates.ts");
+  const modulePath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../test-support/botgroup-delivery-gates.test.ts");
 
   const token = makeValidToken({ tokenId: "tok-multiproc-1" });
   const request = makeValidRequest();
@@ -610,7 +610,7 @@ test("并发回收陈旧锁竞争测试：4 个独立进程同时触发死 PID �
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
   const storeFile = path.join(tmpDir, "stale-reclaim-tokens.json");
   const lockFile = `${storeFile}.lock`;
-  const modulePath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "botgroup-delivery-gates.ts");
+  const modulePath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../test-support/botgroup-delivery-gates.test.ts");
 
   const token = makeValidToken({ tokenId: "tok-stale-race-1" });
   const request = makeValidRequest();
@@ -691,7 +691,7 @@ test("主锁与回收锁同时残留并发竞争：遇陈旧 .reclaim 锁 fail-c
   const storeFile = path.join(tmpDir, "reclaim-residual-tokens.json");
   const lockFile = `${storeFile}.lock`;
   const reclaimFile = `${lockFile}.reclaim`;
-  const modulePath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "botgroup-delivery-gates.ts");
+  const modulePath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../test-support/botgroup-delivery-gates.test.ts");
 
   const token = makeValidToken({ tokenId: "tok-reclaim-residual-1" });
   const request = makeValidRequest();

@@ -392,3 +392,17 @@ test("T07 重复目标、超跳数与往返上限保持保护且真实报错", a
   }
   assert.equal(lastBlocked, "ping_pong");
 });
+
+test("执行器断连或提前返回均将缺失分支交给汇总人", async () => {
+  const executed: BotGroupDeliveryItem[] = [];
+  const c = new BotGroupDeliveryCoordinator(async ctx => {
+    executed.push(...ctx.batch);
+    if (ctx.targetBotId === "a") throw new Error("disconnect");
+    if (ctx.targetBotId === "b") return;
+    c.recordTurnOutcome(ctx.groupId, ctx.generation, ctx.targetBotId, { responded: true });
+  });
+  c.startChain({ groupId: "g", senderName: "用户", content: "检查", targetBotIds: ["a","b","c"],
+    defaultSynthesizerBotId: "lead", fanInEnabled: true, maxHops: 8 });
+  await c.waitIdle("g");
+  assert.deepEqual(executed.find(i => i.isSynthesis)?.failedBotIds?.sort(), ["a","b"]);
+});

@@ -196,10 +196,7 @@ extension _DrawerControls on _SessionDrawerFloatingHeaderState {
         ? widget.title!.trim()
         : context.tr('默认空间');
     final canSwitchNamespace = widget.onSwitchNamespace != null;
-    final capsuleBg = Colors.white.withValues(alpha: isDark ? .075 : .66);
-    final capsuleBorderColor = Colors.white.withValues(
-      alpha: isDark ? .11 : .82,
-    );
+    final capsuleBg = tokens.surface.withValues(alpha: isDark ? .65 : .72);
     final namespaceCapsule = Builder(
       builder: (anchorContext) => Semantics(
         button: widget.isDemoMode
@@ -217,11 +214,7 @@ extension _DrawerControls on _SessionDrawerFloatingHeaderState {
                     : null),
           child: Material(
             color: capsuleBg,
-            shape: widget.isDemoMode
-                ? const StadiumBorder()
-                : StadiumBorder(
-                    side: BorderSide(color: capsuleBorderColor, width: 0.9),
-                  ),
+            shape: const StadiumBorder(),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               customBorder: const StadiumBorder(),

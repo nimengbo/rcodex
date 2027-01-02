@@ -101,7 +101,7 @@ export function OfficeVerticalPageStream({
     fetchPageBlobRef.current = fetchPageBlob
   }, [fetchPageBlob])
 
-  const pumpQueue = React.useCallback(() => {
+  const pumpQueue = React.useCallback(function pumpQueue() {
     const ac = abortRef.current
     if (!ac || ac.signal.aborted) return
     while (activeCountRef.current < MAX_CONCURRENT_PAGE_LOADS && queueRef.current.length > 0) {

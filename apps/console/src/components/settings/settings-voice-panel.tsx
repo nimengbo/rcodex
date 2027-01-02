@@ -55,7 +55,7 @@ export function SettingsVoicePanel({
   const lastPreviewAtRef = React.useRef(0)
   const pulseTimerRef = React.useRef<number | null>(null)
   const onSummaryChangeRef = React.useRef(onSummaryChange)
-  onSummaryChangeRef.current = onSummaryChange
+  React.useLayoutEffect(() => { onSummaryChangeRef.current = onSummaryChange })
 
   React.useEffect(() => {
     const sync = () =>
@@ -95,7 +95,7 @@ export function SettingsVoicePanel({
     )
   }, [channelCount, soundEnabled])
 
-  const handlePreviewSound = (kind: SoundKind) => {
+  const handlePreviewSound = React.useCallback((kind: SoundKind) => {
     const now = Date.now()
     if (now - lastPreviewAtRef.current < 300) return
     lastPreviewAtRef.current = now
@@ -117,7 +117,7 @@ export function SettingsVoicePanel({
       .catch(() => {
         toast.add({ title: "当前浏览器暂无法播放提示音", type: "warning" })
       })
-  }
+  }, [soundEnabled])
 
   return (
     <div className="flex flex-col gap-6">

@@ -92,7 +92,7 @@ test("DeepSeek Harness Prompt 拒绝超量或实际超限的图片输入", async
     await assert.rejects(
       buildDeepSeekHarnessPromptContent(
         "检查附件",
-        Array.from({ length: 6 }, (_, index) => attachment(imagePath, {
+        Array.from({ length: 21 }, (_, index) => attachment(imagePath, {
           id: `attachment-${index}`,
         })),
       ),

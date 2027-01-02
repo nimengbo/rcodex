@@ -5,7 +5,6 @@ import {
   BarChart3Icon,
   BookmarkIcon,
   BotIcon,
-  CopyIcon,
   DatabaseIcon,
   FileCode2Icon,
   GaugeIcon,
@@ -22,7 +21,6 @@ import {
   ZapIcon,
 } from "lucide-react"
 import { resolveSafePluginLogoSrc } from "@/lib/plugin-ui-overrides"
-import { isMonochromeCurrentColorSvgDataUri } from "@/lib/plugin-monochrome-icon"
 import { cn } from "@/lib/utils"
 
 const LUCIDE_ICON_MAP = {
@@ -31,7 +29,6 @@ const LUCIDE_ICON_MAP = {
   "bar-chart": BarChart3Icon,
   bookmark: BookmarkIcon,
   bot: BotIcon,
-  copy: CopyIcon,
   database: DatabaseIcon,
   "file-code": FileCode2Icon,
   gauge: GaugeIcon,
@@ -65,38 +62,11 @@ export function PluginSlotIcon({
   className,
 }: PluginSlotIconProps) {
   const safeSrc = resolveSafePluginLogoSrc(logo)
-  const monochrome = React.useMemo(
-    () => safeSrc && isMonochromeCurrentColorSvgDataUri(safeSrc),
-    [safeSrc]
-  )
   const [imgFailed, setImgFailed] = React.useState(false)
 
   React.useEffect(() => {
     setImgFailed(false)
   }, [safeSrc])
-
-  if (safeSrc && monochrome) {
-    // 独立图片无法继承宿主文字颜色，用透明度蒙版保留线条和抗锯齿。
-    const mask = `url("${safeSrc.replace(/["\\\r\n\f]/g, encodeURIComponent)}")`
-    return (
-      <span
-        aria-hidden="true"
-        data-slot="plugin-slot-icon-mask"
-        className={cn("inline-block size-3.5 shrink-0", className)}
-        style={{
-          backgroundColor: "currentColor",
-          maskImage: mask,
-          WebkitMaskImage: mask,
-          maskRepeat: "no-repeat",
-          WebkitMaskRepeat: "no-repeat",
-          maskPosition: "center",
-          WebkitMaskPosition: "center",
-          maskSize: "contain",
-          WebkitMaskSize: "contain",
-        }}
-      />
-    )
-  }
 
   if (safeSrc && !imgFailed) {
     return (

@@ -1,3 +1,4 @@
+import { encodeInlineWebp } from "../image-thumbnail-service.js";
 import fs from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import type { SessionConfigOption, Usage as AcpUsage } from "@agentclientprotocol/sdk";
@@ -227,6 +228,8 @@ export async function buildAcpPromptContent(
 ): Promise<Array<Record<string, unknown>>> {
   const content: Array<Record<string, unknown>> = [{ type: "text", text: prompt }];
   let inlineImageBytes = 0;
+  // 原图读取也有独立预算，避免多张超大附件反复触发解码。
+  let conversionBudget = MAX_INLINE_ATTACHMENT_BYTES;
   for (const attachment of attachments) {
     const uri = pathToFileURL(attachment.absolutePath).href;
     if (
@@ -234,8 +237,10 @@ export async function buildAcpPromptContent(
       && capabilities?.image
       && attachment.size > 0
       && attachment.size <= MAX_INLINE_ATTACHMENT_BYTES
-      && inlineImageBytes + attachment.size <= ACP_INLINE_IMAGE_BYTES
+      && inlineImageBytes < ACP_INLINE_IMAGE_BYTES
+      && (inlineImageBytes + attachment.size <= ACP_INLINE_IMAGE_BYTES || attachment.size <= conversionBudget)
     ) {
+      conversionBudget -= attachment.size;
       const stat = await fs.stat(attachment.absolutePath);
       if (stat.size !== attachment.size) throw createAcpError(profile, "failed");
       const bytes = await fs.readFile(attachment.absolutePath);
@@ -247,14 +252,15 @@ export async function buildAcpPromptContent(
         attachment.mimeType,
         bytes,
       );
-      if (resolvedInlineMime) {
+      const frame = resolvedInlineMime ? await encodeInlineWebp(bytes) : undefined;
+      if (resolvedInlineMime && inlineImageBytes + (frame?.length ?? attachment.size) <= ACP_INLINE_IMAGE_BYTES) {
         content.push({
           type: "image",
-          mimeType: resolvedInlineMime,
-          data: bytes.toString("base64"),
+          mimeType: frame ? "image/webp" : resolvedInlineMime,
+          data: (frame ?? bytes).toString("base64"),
           uri,
         });
-        inlineImageBytes += attachment.size;
+        inlineImageBytes += frame?.length ?? attachment.size;
         continue;
       }
       const detectedMime = resolveImageAttachmentMimeType(

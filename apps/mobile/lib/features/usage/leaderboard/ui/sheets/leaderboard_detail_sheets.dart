@@ -252,7 +252,7 @@ Future<void> showLeaderboardDeveloperSheet(
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
-                    '#${row.rank} · $tierTitle',
+                    context.tr('#${row.rank} · $tierTitle'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

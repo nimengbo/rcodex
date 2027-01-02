@@ -447,8 +447,9 @@ class _MemoryEntryDrawerState extends State<MemoryEntryDrawer> {
                   padding: const EdgeInsets.all(10),
                   margin: const EdgeInsets.only(bottom: 12),
                   decoration: BoxDecoration(
-                    color: danger.soft,
+                    color: danger.soft.withValues(alpha: 0.75),
                     borderRadius: BorderRadius.circular(DesktopRadius.md),
+                    border: Border.all(color: danger.border),
                   ),
                   child: Row(
                     children: [
@@ -475,8 +476,9 @@ class _MemoryEntryDrawerState extends State<MemoryEntryDrawer> {
                   padding: const EdgeInsets.all(10),
                   margin: const EdgeInsets.only(bottom: 12),
                   decoration: BoxDecoration(
-                    color: danger.soft,
+                    color: danger.soft.withValues(alpha: 0.65),
                     borderRadius: BorderRadius.circular(DesktopRadius.md),
+                    border: Border.all(color: danger.border),
                   ),
                   child: Text(
                     _error!,

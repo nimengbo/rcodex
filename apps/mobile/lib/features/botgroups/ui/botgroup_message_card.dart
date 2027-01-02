@@ -397,7 +397,7 @@ class BotGroupMessageCard extends StatelessWidget {
       customSemanticsActions: {
         CustomSemanticsAction(label: context.tr('更多操作')): ?open,
         if (!isUser && onMentionAvatar != null)
-          CustomSemanticsAction(label: '@ ${message.senderName}'):
+          CustomSemanticsAction(label: context.tr('@ ${message.senderName}')):
               onMentionAvatar!,
       },
       child: Material(

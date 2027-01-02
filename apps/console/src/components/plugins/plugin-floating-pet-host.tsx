@@ -457,7 +457,7 @@ function FloatingPetWidget({
       bubbleTimerRef.current = null
     }
     setBubble(null)
-  }, [])
+  }, [setBubble])
 
   const showBubble = React.useCallback(
     (text: string, durationMs: number, bypassGlobalGap = false, failed = false) => {
@@ -474,7 +474,7 @@ function FloatingPetWidget({
         setBubble(null)
       }, durationMs)
     },
-    [pageVisible, prefs.mutedBubbles, showBubbleSetting]
+    [pageVisible, prefs.mutedBubbles, showBubbleSetting, setBubble]
   )
 
   const notified = React.useRef(outcome.notice)
@@ -543,7 +543,7 @@ function FloatingPetWidget({
         showBubble(phrases[bubbleSequenceRef.current++ % phrases.length]!, 3_200, true)
       }
     },
-    [showBubble]
+    [showBubble, setInteractionNonce, setSleepReady, setDisplayState]
   )
 
   const navigateForTarget = React.useCallback(

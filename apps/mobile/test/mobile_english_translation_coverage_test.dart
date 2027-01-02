@@ -48,6 +48,7 @@ void main() {
             }
             // 扫描源码时倒计时仍是插值表达式，使用实际秒数验证动态映射。
             final sample = key
+                .replaceAll(r'$sec', '17')
                 .replaceAll(r'$retryAfterSec', '17')
                 .replaceAll(r'${c.cooldownSec}', '17');
             final translated = AppText.translate(sample, const Locale('en'));

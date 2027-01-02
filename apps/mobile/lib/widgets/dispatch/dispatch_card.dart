@@ -136,7 +136,7 @@ class _DispatchCardState extends State<DispatchCard> {
                         if (p.callbackStatus.isNotEmpty) ...[
                           const SizedBox(width: 6),
                           Text(
-                            '· $callbackText',
+                            context.tr('· $callbackText'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.labelSmall

@@ -17,6 +17,7 @@ import 'package:rcodex_desktop/gateway/desktop_realtime.dart';
 import 'package:rcodex_desktop/views/botgroups/botgroup_ask_user_card.dart';
 import 'package:rcodex_desktop/views/botgroups/botgroup_delegation_cards.dart';
 import 'package:rcodex_desktop/views/botgroups/botgroup_feed.dart';
+import 'package:rcodex_desktop/views/botgroups/botgroup_header.dart';
 import 'package:rcodex_desktop/views/botgroups/botgroup_interaction_flow.dart';
 import 'package:rcodex_desktop/views/botgroups/botgroup_live_dock.dart';
 import 'package:rcodex_desktop/views/botgroups/botgroup_mention_composer.dart';
@@ -1729,12 +1730,80 @@ void main() {
     expect(find.text('worktree/g1'), findsOneWidget);
     expect(find.textContaining('编译测试中'), findsWidgets);
 
-    await tester.tap(find.byTooltip('成员交互流看板'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(find.byType(BotGroupInteractionFlowPanel), findsOneWidget);
+    final header = find.byType(DesktopBotGroupHeader);
+    final trigger = find.descendant(
+      of: header,
+      matching: find.byTooltip('查看最近协作交互流'),
+    );
+    final collapse = find.byTooltip('收起交互流看板');
+    final panel = find.byType(BotGroupInteractionFlowPanel);
+    final dot = find.descendant(
+      of: trigger,
+      matching: find.byType(GroupPulseDot),
+    );
+    expect(
+      find.descendant(of: header, matching: find.text('对话')),
+      findsNothing,
+    );
+    expect(find.text('交互流 · 1'), findsOneWidget);
+    expect(tester.widget<GroupPulseDot>(dot).tone, DesktopTone.info);
+
+    Future<void> expand() async {
+      await tester.tap(trigger);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(panel, findsOneWidget);
+      expect(collapse, findsOneWidget);
+      expect(find.text('交互流 · 1'), findsNothing);
+      expect(
+        find.descendant(of: collapse, matching: find.text('交互流')),
+        findsOneWidget,
+      );
+    }
+
+    await expand();
     expect(find.text('悬浮预览 · 点击锁卡 · 双击直达消息'), findsOneWidget);
-    expect(find.byTooltip('收起交互流看板'), findsOneWidget);
+    await tester.tap(collapse);
+    await tester.pump();
+    expect(panel, findsNothing);
+    expect(find.text('交互流 · 1'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(DesktopBotGroupComposer),
+        matching: find.byType(TextField),
+      ),
+    );
+    await tester.pump();
+    await expand();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(panel, findsNothing);
+
+    await expand();
+    await tester.tap(find.text('收起 (Esc)'));
+    await tester.pump();
+    expect(panel, findsNothing);
+  });
+
+  testWidgets('空交互流看板也能用 Esc 收起', (tester) async {
+    var closed = false;
+    await tester.pumpWidget(
+      wrap(
+        BotGroupInteractionFlowPanel(
+          messages: const [],
+          members: const [],
+          liveActivities: const [],
+          endpoint: _testEndpoint,
+          onClose: () => closed = true,
+          onJumpToSeq: (_) {},
+          onOpenLiveBot: (_) {},
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    expect(closed, isTrue);
   });
 
   testWidgets('群提问支持多题、失败重试、跳过与取消，实时和归档清单分别展示', (tester) async {

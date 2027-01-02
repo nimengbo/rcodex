@@ -97,19 +97,19 @@ export function useSideChat({
     () => new Map()
   )
   const entriesRef = React.useRef(entries)
-  entriesRef.current = entries
+  React.useLayoutEffect(() => { entriesRef.current = entries })
 
   const activeKey = scope ? buildSideChatThreadKey(scope) : ""
   const openRef = React.useRef(open)
-  openRef.current = open
+  React.useLayoutEffect(() => { openRef.current = open })
   const activeKeyRef = React.useRef(activeKey)
-  activeKeyRef.current = activeKey
+  React.useLayoutEffect(() => { activeKeyRef.current = activeKey })
   const onUnreadCompleteRef = React.useRef(onUnreadComplete)
-  onUnreadCompleteRef.current = onUnreadComplete
+  React.useLayoutEffect(() => { onUnreadCompleteRef.current = onUnreadComplete })
   const modelPrefRef = React.useRef<SideChatModelPreference | undefined>(modelPreference)
-  modelPrefRef.current = modelPreference
+  React.useLayoutEffect(() => { modelPrefRef.current = modelPreference })
   const boundProjectIdRef = React.useRef<string | null | undefined>(boundProjectId)
-  boundProjectIdRef.current = boundProjectId
+  React.useLayoutEffect(() => { boundProjectIdRef.current = boundProjectId })
 
   // 记录单页每个线程当前正在进行的唯一流式/轮询控制器（绝不并发双拉）。
   const streamAbortMapRef = React.useRef<Map<string, AbortController>>(new Map())
@@ -504,7 +504,7 @@ export function useSideChat({
     },
     [consumeEvents, getEntrySnapshot, reconcileThread, scheduleNextLoop, updateEntry]
   )
-  startStreamLoopRef.current = startStreamLoop
+  React.useLayoutEffect(() => { startStreamLoopRef.current = startStreamLoop })
 
   // 展开或切换目标时按需拉取 GET 快照（自动恢复最近活跃旁聊）；前台切换时清除未读点。
   React.useEffect(() => {

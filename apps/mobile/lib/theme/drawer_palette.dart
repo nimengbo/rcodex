@@ -210,42 +210,28 @@ extension DrawerPalette on AppThemeTokens {
       : night
       ? Color(accentPreset.ink)
       : Colors.white;
-  Color get drawerEnd => Color(night ? 0xFF101113 : 0xFFECE9E2);
-  Color get drawerGlass => night ? const Color(0xFF2C2E34) : Colors.white;
-  Color get paper => night ? Color.lerp(surface, surfaceRaised, .5)! : surface;
+  Color get drawerEnd => pageBackgroundAlt;
+  Color get drawerGlass => night ? surfaceRaised : surface;
+  Color get paper {
+    // 部分浅色风格包的侧栏与卡片同色，微调明度以保留选中反馈。
+    if (!night && surface != drawerEnd) return surface;
+    return Color.lerp(drawerEnd, textPrimary, night ? .08 : .06)!;
+  }
+
+  BorderRadius get drawerTileRadius => BorderRadius.circular(12);
   BoxDecoration drawerTile(bool selected, Color background) => BoxDecoration(
     color: selected ? paper : background,
-    borderRadius: BorderRadius.circular(13),
-    border: selected
-        ? Border.all(
-            color: night
-                ? Colors.white.withValues(alpha: 0.08)
-                : border.withValues(alpha: 0.60),
-            width: 0.8,
-          )
-        : null,
+    borderRadius: drawerTileRadius,
     boxShadow: selected && !night
         ? [
             BoxShadow(
-              color: shadow.withValues(alpha: 0.045),
+              color: shadow.withValues(alpha: .04),
               blurRadius: 4,
-              spreadRadius: -1,
               offset: const Offset(0, 1),
             ),
           ]
         : null,
   );
-  Widget drawerCanvas(Widget child) {
-    final start = Color(night ? 0xFF141517 : 0xFFF2F0EB);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [start, drawerEnd],
-        ),
-      ),
-      child: child,
-    );
-  }
+  Widget drawerCanvas(Widget child) =>
+      ColoredBox(color: drawerEnd, child: child);
 }

@@ -518,3 +518,29 @@ test("防 ReDoS：50k 空白前缀输入在 detectStandaloneUpstreamErrorText �
   const validPrefixed = 'API Error: 400 {"error":{"code":"session_turn_limit_exceeded","message":"100 turns"}}';
   assert.equal(detectStandaloneUpstreamErrorText(validPrefixed).code, "session_turn_limit_exceeded");
 });
+
+test("AGY 四图后下一轮重建，携带现场胶囊并清空计数", async () => {
+  const harness = await createHarness({
+    provider: "antigravity",
+    onContinue: async () => { throw new Error("不应续用重图会话"); },
+    onStart: async ({ seq }) => {
+      const id = "agy-" + seq;
+      const text = seq === 1 ? "已交付四图 " + [1,2,3,4].map(n => ".rcodex/generated-images/" + n + ".png").join(" ") : "复核完成";
+      return { session: makeRemoteSession(id, "completed", { provider: "antigravity" }),
+        events: [makeAgentMessageEvent(id, text)] };
+    },
+  });
+  try {
+    const send = async (content: string) => {
+      await harness.service.sendGroupMessage(harness.group.id, { content, mentions: ["backend"] });
+      await harness.service.waitForIdle();
+      return (await harness.store.getMemberSessions(harness.group.id))["backend-1"];
+    };
+    assert.deepEqual((await send("@backend 生图"))?.agyImageUsage, { images: 4, turns: 1 });
+    const next = await send("@backend 复核");
+    assert.equal(next?.sessionId, "agy-2");
+    assert.equal(next?.rebuildReason, "max_turns");
+    assert.equal(next?.agyImageUsage, undefined);
+    assert.match(harness.startPrompts[1], /已交付四图/);
+  } finally { await harness.cleanup(); }
+});

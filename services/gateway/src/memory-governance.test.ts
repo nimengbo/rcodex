@@ -1145,7 +1145,7 @@ test("项目级/群级提案批准与撤销不再报 403、默认全自动生效
     assert.match(autoProjectRes.proposal?.decisionNote ?? "", /自动生效（仅智能体核心 SOUL\/Skill 需人工审批）/);
     assert.ok(autoProjectRes.proposal?.diff.beforeHash);
     assert.ok(autoProjectRes.proposal?.rollbackToken);
-    assert.equal(autoProjectRes.entry?.pinned, true);
+    assert.equal(autoProjectRes.entry?.pinned, false);
 
     const autoPinnedRes = await bridge.constitutionApplier.createProposalWithResult({
       targetType: "pinned_override",

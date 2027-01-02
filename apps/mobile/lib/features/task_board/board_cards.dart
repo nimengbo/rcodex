@@ -104,7 +104,7 @@ class _TaskCard extends StatelessWidget {
                 _status(context, task),
                 Expanded(
                   child: Text(
-                    "#${task.root} ${single ? '' : label(d['groupName'])}",
+                    context.tr("#${task.root} ${single ? '' : label(d['groupName'])}"),
                     style: TextStyle(
                       fontSize: 11.5,
                       color: t.textMuted,

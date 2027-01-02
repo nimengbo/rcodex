@@ -42,7 +42,7 @@ export function AddLocalFolderDialog({
   const [submitError, setSubmitError] = React.useState("")
 
   const labelStateRef = React.useRef({ userEdited: false, label: "" })
-  labelStateRef.current = { userEdited: labelUserEdited, label: displayLabel }
+  React.useLayoutEffect(() => { labelStateRef.current = { userEdited: labelUserEdited, label: displayLabel } })
 
   React.useEffect(() => {
     if (open) {

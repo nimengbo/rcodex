@@ -148,7 +148,8 @@ final class MemoryDomainBadge extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: palette.bg,
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(DesktopRadius.pill),
+        border: Border.all(color: palette.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -165,7 +166,7 @@ final class MemoryDomainBadge extends StatelessWidget {
           Text(
             memoryScopeLabel(scope),
             style: DesktopType.caption.copyWith(
-              fontSize: 11,
+              fontSize: 10.5,
               fontWeight: FontWeight.w500,
               color: palette.fg,
               height: 1.2,
@@ -205,7 +206,7 @@ final class MemoryKindBadge extends StatelessWidget {
   }
 }
 
-/// 琥珀色置顶徽标（对齐 Console `📌 已置顶` 柔底徽标）。
+/// 琥珀色置顶徽标（对齐 Console `📌 已置顶` 描边徽标）。
 final class MemoryPinnedBadge extends StatelessWidget {
   const MemoryPinnedBadge({super.key});
 
@@ -215,8 +216,9 @@ final class MemoryPinnedBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
       decoration: BoxDecoration(
-        color: warning.soft,
-        borderRadius: BorderRadius.circular(5),
+        color: warning.soft.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(DesktopRadius.pill),
+        border: Border.all(color: warning.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -226,7 +228,7 @@ final class MemoryPinnedBadge extends StatelessWidget {
           Text(
             '已置顶',
             style: DesktopType.caption.copyWith(
-              fontSize: 11,
+              fontSize: 10.5,
               fontWeight: FontWeight.w500,
               color: warning.foreground,
               height: 1.2,

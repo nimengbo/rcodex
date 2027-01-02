@@ -70,14 +70,14 @@ void main() {
         WarmPaperTheme.tokens,
         Brightness.light,
       ),
-      const Color(0xFFD94E2A),
+      WarmPaperTheme.tokens.primary,
     );
     expect(
       AppBrandMark.resolveDotColor(
         WarmCharcoalTheme.tokens,
         Brightness.dark,
       ),
-      const Color(0xFFF06440),
+      WarmCharcoalTheme.tokens.primary,
     );
     expect(
       AppBrandMark.resolveDotColor(

@@ -1,24 +1,24 @@
 {
   "channel": "stable",
-  "publishedAt": "2026-12-31T09:57:01Z",
+  "publishedAt": "2027-01-01T16:17:00Z",
   "gateway": {
-    "latestVersion": "2.2.11",
+    "latestVersion": "2.2.13",
     "npmPackage": "@rcodex-lab/gateway",
     "installCommand": "npm install -g @rcodex-lab/gateway",
     "upgradeDocUrl": "https://dl.rcodex.org/rcodex/deploy.html",
     "releaseHighlights": [
-      "默认主题色升级为「山径朱砂」并完成全端视觉收敛：统一主题色来源，智能体运行圆点与进行中副标题恢复跟随主题色，全站移除左侧装饰边条，协作委派与进度气泡改为顶缘柔光细线",
-      "Windows 字体清晰度与光学字重补偿：内置按需加载的离线中文可变字重分片（macOS 继续原生使用 PingFang SC 无额外下载），Windows 浅色模式自动微补偿字重与墨色",
-      "任务看板多人协作卡片与交互精修：升级多人协作角色视角、分段进度条与语义抽屉分区头；「打断」按钮改为高对比红色警示并防误触；提亮深色弹层选中态；研发态「常规」顶部直出「我的账号」",
-      "沙箱最小权限与运行态修复：只读成员沙箱精准放行群交付目录并安全兼容 sandbox:/ 链接；智能体列表活跃时间排除协作群流水；支持 UI 风格包 v2 白名单校验"
+      "协作群消息幂等与回执重放：按客户端消息编号合并在途请求并消除慢路由误报失败，完全兼容旧版客户端",
+      "协作群长轮动作与重启续跑修复：解决长轮过期与并行分支漏报，重启续跑自动补派缺失成员",
+      "SQLite WAL 增量存储迁移：统一用量账本、会话、Token 快照与调度通知持久化，永久保留每日用量汇总",
+      "连续活跃统计与多媒体优化：解除热图 84 天限制，隔离生成图片与附件并压缩送模帧"
     ],
-    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/2.2.11.html"
+    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/2.2.13.html"
   },
   "app": {
-    "latestVersion": "2.2.10",
+    "latestVersion": "2.2.12",
     "apkUrl": "https://dl.rcodex.org/rcodex/rCodex-latest.apk",
     "ipaUrl": "https://dl.rcodex.org/rcodex/rCodex-latest.ipa",
-    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/2.2.10.html"
+    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/2.2.12.html"
   },
   "compatibility": {
     "minAppVersion": "2.0.0",

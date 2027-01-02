@@ -184,6 +184,10 @@ test("默认命令使用 SDK 自带 CLI，自定义命令保持不变", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "claude-sdk-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const entry = path.join(root, "claude-agent-sdk", "sdk.mjs");
+  const original = process.env;
+  process.env = { ...original, HOME: root, PATH: root };
+  delete process.env.CLAUDE_COMMAND;
+  t.after(() => { process.env = original; });
   assert.equal(resolveClaudeAccountExecutable("claude", entry), "claude");
   const dir = path.join(root, `claude-agent-sdk-${process.platform}-${process.arch}`);
   const binary = path.join(dir, process.platform === "win32" ? "claude.exe" : "claude");

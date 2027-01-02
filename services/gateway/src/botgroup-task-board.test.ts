@@ -1,3 +1,4 @@
+import { waitForTestState } from "./test-support/wait.test.js";
 import { canAutoCallback } from "./botgroup/botgroup-task-callback.js";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -604,7 +605,7 @@ test("TaskBoardStore & REST 路由：冷启动回填、manualOverride/Undo、可
       kind: "chat",
       content: "触发防抖增量同步的新需求",
     });
-    await new Promise((r) => setTimeout(r, 250));
+    await waitForTestState(() => receivedEvents.some(e => e.type === "task_board_changed"));
     unsub();
     assert.equal(receivedEvents.some((e) => e.type === "task_board_changed"), true);
 
@@ -624,7 +625,7 @@ test("TaskBoardStore & REST 路由：冷启动回填、manualOverride/Undo、可
     assert.equal(tlBody.targetFound, true);
     assert.equal(tlBody.messages.some((m) => m.seq === 3), true);
   } finally {
-    service.dispose();
+    await service.dispose();
     await fs.rm(root, { recursive: true, force: true });
   }
 });
@@ -1874,7 +1875,7 @@ test("台账联动状态机：交棒空窗与并行待汇总稳留 running，终
     const snapTypeCheck: LedgerTaskBoardSnapshot | undefined = undefined;
     assert.equal(snapTypeCheck, undefined);
   } finally {
-    service.dispose();
+    await service.dispose();
     await fs.rm(root, { recursive: true, force: true });
   }
 });

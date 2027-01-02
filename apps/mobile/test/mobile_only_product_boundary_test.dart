@@ -31,19 +31,22 @@ void main() {
     final storageSource = File(
       'lib/services/local_storage_service.dart',
     ).readAsStringSync();
-    final iconSource = File(
-      '../../scripts/generate_mobile_app_icons.py',
-    ).readAsStringSync();
     final metadataSource = File('.metadata').readAsStringSync();
 
     expect(storageSource, isNot(contains('DesktopProvider')));
     expect(storageSource, isNot(contains('DesktopPrompt')));
     expect(storageSource, isNot(contains('recent_workspace_paths')));
     expect(storageSource, isNot(contains('favorite_workspace_paths')));
-    expect(iconSource, isNot(contains('Windows')));
-    expect(iconSource, isNot(contains('WINDOWS_')));
     expect(metadataSource, isNot(contains('platform: windows')));
     expect(metadataSource, isNot(contains('platform: macos')));
     expect(metadataSource, isNot(contains('platform: linux')));
+
+    // 公开快照不包含内网图标脚本，仅在脚本存在时校验其平台边界。
+    final iconScript = File('../../scripts/generate_mobile_app_icons.py');
+    if (iconScript.existsSync()) {
+      final iconSource = iconScript.readAsStringSync();
+      expect(iconSource, isNot(contains('Windows')));
+      expect(iconSource, isNot(contains('WINDOWS_')));
+    }
   });
 }

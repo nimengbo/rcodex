@@ -140,9 +140,9 @@ class ControllableSteerSessionManager implements TaskBotSessionManager {
   }
 }
 
-async function waitUntil(pred: () => boolean, timeoutMs = 2000): Promise<void> {
+async function waitUntil(pred: () => boolean | Promise<boolean>, timeoutMs = 2000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  while (!pred()) {
+  while (!(await pred())) {
     if (Date.now() > deadline) throw new Error("waitUntil timeout");
     await new Promise((r) => setTimeout(r, 10));
   }
@@ -219,9 +219,9 @@ async function setupSteerEnv(options?: {
     sessions,
     service,
     cleanup: async () => {
-      service.dispose();
-      await fs.rm(dataDir, { recursive: true, force: true });
-      await fs.rm(repoDir, { recursive: true, force: true });
+      await service.dispose();
+      await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
+      await fs.rm(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
     },
   };
 }
@@ -388,7 +388,9 @@ test("BotGroup Steer: bot handoff steers busy target mid-turn, preserves Fan-in 
     );
 
     // 等待 ui-claude 发言落盘并向 dev-codex 发起实时 steer
-    await waitUntil(() => env.sessions.steerCalls.length === 1);
+    await waitUntil(async () => env.sessions.steerCalls.length === 1 &&
+      (await env.service.getTimeline(env.group.id, { limit: 20 })).messages.some(m =>
+        m.senderBotId === "ui-claude" && m.meta?.steeredBotIds?.includes("dev-codex")));
     const uiMsgs = await env.service.getTimeline(env.group.id, { limit: 20 });
     const uiReply = uiMsgs.messages.find((m) => m.senderBotId === "ui-claude")!;
     assert.deepEqual(uiReply.meta?.steeredBotIds, ["dev-codex"]);
@@ -425,7 +427,7 @@ test("BotGroup Steer: bot handoff steers busy target mid-turn, preserves Fan-in 
     await env.service.sendGroupMessage(env.group.id, { content: "@dev 顺便看下构建状态" });
     await waitUntil(() => env.sessions.continueCalls.some((c) => c.sessionId === devSessId));
     const devDeltaCall = env.sessions.continueCalls.find((c) => c.sessionId === devSessId)!;
-    assert.doesNotMatch(devDeltaCall.prompt, /视觉稿已完成，交棒两位同步处理/);
+    assert.doesNotMatch(devDeltaCall.prompt.split("## 同群实时工作态势")[0]!, /视觉稿已完成，交棒两位同步处理/);
     assert.match(devDeltaCall.prompt, /顺便看下构建状态/);
     env.sessions.finishTurn(devSessId, "构建正常。");
     await env.service.waitForIdle();
@@ -451,9 +453,9 @@ test("BotGroup Steer: bot handoff steers busy target mid-turn, preserves Fan-in 
       ].join("\n"),
     );
 
-    await waitUntil(() => {
-      return env.sessions.steerCalls.length >= 2;
-    });
+    await waitUntil(async () => env.sessions.steerCalls.length >= 2 &&
+      (await env.service.getTimeline(env.group.id, { limit: 10 })).messages.some(m =>
+        m.senderBotId === "ui-claude" && m.meta?.steerFallbackBotIds?.includes("dev-codex")));
     const afterMsgs = await env.service.getTimeline(env.group.id, { limit: 10 });
     const latestUiMsg = [...afterMsgs.messages].reverse().find((m) => m.senderBotId === "ui-claude")!;
     assert.deepEqual(latestUiMsg.meta?.busyDeferredBotIds, ["dev-codex"]);

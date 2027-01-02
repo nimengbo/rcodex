@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -165,6 +166,10 @@ Future<void> _waitForFinder(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('com.llfbandit.record/messages'), (_) async => null);
+  });
   final previousOverrides = HttpOverrides.current;
   setUpAll(() {
     TestWidgetsFlutterBinding.ensureInitialized();

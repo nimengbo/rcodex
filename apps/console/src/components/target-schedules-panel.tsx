@@ -1228,7 +1228,6 @@ export function BotGroupSchedulesSheet({
   open,
   onOpenChange,
   groupId,
-  groupName: _groupName,
   members,
   onChanged,
 }: {

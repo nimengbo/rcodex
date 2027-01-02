@@ -1,3 +1,4 @@
+import { getCachedEntrySearchView } from "./local-search-view.js";
 import { commitConflict, sameDraft } from "./memory-conflict-queue.js";
 import { MemoryGovernanceError } from "./memory-governance-types.js";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -383,27 +384,23 @@ export class MemoryGovernanceStore {
     this.ensureActiveBuckets();
     if (prefixes.length === 0) return [];
 
-    const candidates: MemoryEntryIndexRecord[] = [];
-    if (ctx.projectId) {
-      candidates.push(...(this.activeByProject.get(ctx.projectId) ?? []));
-    }
-    if (ctx.groupId) {
-      candidates.push(...(this.activeByGroup.get(ctx.groupId) ?? []));
-    }
-    if (ctx.botId) {
-      candidates.push(...(this.activeByBotGlobal.get(ctx.botId) ?? []));
-    }
-    candidates.push(...this.activeUserEntries);
-
+    // byId 按互斥的 scope 分桶，每条记录只属于一个桶。先核验授权前缀，再准备只读检索视图。
     const out: MemoryEntryIndexRecord[] = [];
-    const seenIds = new Set<string>();
-    for (const entry of candidates) {
-      if (seenIds.has(entry.id)) continue;
-      if (prefixes.some((p) => entry.uri.startsWith(p))) {
-        seenIds.add(entry.id);
-        out.push(entry);
+    const append = (bucket?: MemoryEntryIndexRecord[]) => {
+      if (!bucket) return;
+      for (const entry of bucket) {
+        for (const prefix of prefixes) {
+          if (!entry.uri.startsWith(prefix)) continue;
+          getCachedEntrySearchView(entry);
+          out.push(entry);
+          break;
+        }
       }
-    }
+    };
+    if (ctx.projectId) append(this.activeByProject.get(ctx.projectId));
+    if (ctx.groupId) append(this.activeByGroup.get(ctx.groupId));
+    if (ctx.botId) append(this.activeByBotGlobal.get(ctx.botId));
+    append(this.activeUserEntries);
     return out;
   }
 

@@ -35,7 +35,7 @@ test("功能默认关闭，严格拒绝超硬配额", () => {
   assert.equal(readComputerUseConfig({}).enabled, false);
   assert.equal(readComputerUseConfig({ COMPUTER_USE_ENABLED: "true" }).enabled, true);
   for (const [key, value] of [["MAX_CONCURRENT", "3"], ["MEMORY_MIB", "8193"], ["CPUS", "5"],
-    ["DISK_GIB", "31"], ["TASK_TIMEOUT_MS", "7200001"], ["MAX_ACTIONS", "301"],
+    ["DISK_GIB", "31"], ["TASK_TIMEOUT_MS", "14400001"], ["MAX_ACTIONS", "1001"],
     ["ACTION_TIMEOUT_MS", "60001"], ["IDLE_TIMEOUT_MS", "1800001"], ["MAX_CONCURRENT", "NaN"]])
     assert.throws(() => readComputerUseConfig({ COMPUTER_USE_ENABLED: "true", [`COMPUTER_USE_${key}`]: value }));
 });

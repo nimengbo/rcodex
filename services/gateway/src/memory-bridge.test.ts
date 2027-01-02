@@ -541,7 +541,7 @@ test("BotGroupService 集成 MemoryBridge：注入 L0/L1 压缩上下文、启�
       );
       assert.ok(afterHits.some((h) => h.scope === "bot_project"));
     } finally {
-      service.dispose();
+      await service.dispose();
       bridge.dispose();
     }
   } finally {
@@ -808,7 +808,7 @@ test("检索阈值/去噪/excludeStale/目录级stale/query提纯与续聊RepoMa
       assert.doesNotMatch(dsCall.prompt, /memory_read/);
       assert.doesNotMatch(dsCall.hiddenInstructions ?? "", /已启用按需检索工具/);
     } finally {
-      groupSvc.dispose();
+      await groupSvc.dispose();
       bridge.dispose();
     }
   } finally {
@@ -1806,12 +1806,12 @@ test("PR1 群聊重建草稿失败不重复计数、取消不计数，以及单�
       assert.equal(failedAssistant?.memoryTrace?.delivery, "accepted");
     } finally {
       taskBotSvc.close();
-      groupSvc.dispose();
+      await groupSvc.dispose();
       bridge.dispose();
     }
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 

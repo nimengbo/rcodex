@@ -1,3 +1,4 @@
+import { parseClientMessageId } from "./botgroup-send-dedupe.js";
 import { readTimelineRoute } from "./botgroup-timeline-route.js";
 import {parseClick} from "./botgroup-review-decision.js";
 import type http from "node:http";
@@ -486,6 +487,7 @@ export async function handleBotGroupRoute(
     if (messagesMatch && method === "POST") {
       const groupId = assertValidGroupId(decodeURIComponent(messagesMatch[1]!));
       const body = asRecord(await request.readBody(256 * 1024));
+      const clientMessageId = parseClientMessageId(body.clientMessageId);
       let replyToAskSeq: number | undefined;
       if (body.replyToAskSeq !== undefined && body.replyToAskSeq !== null) {
         if (
@@ -516,8 +518,8 @@ export async function handleBotGroupRoute(
         replyToSeq = body.replyToSeq;
       }
       const result = await service.sendGroupMessage(groupId, {
+        ...(clientMessageId ? { clientMessageId } : {}),
         click:parseClick(body),
-        ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
         content: String(body.content ?? ""),
         mentions: Array.isArray(body.mentions) ? body.mentions.map(String) : undefined,
         senderName: typeof body.senderName === "string" ? body.senderName : undefined,
@@ -529,7 +531,7 @@ export async function handleBotGroupRoute(
         ...(replyToSeq !== undefined ? { replyToSeq } : {}),
         ...(body.quote !== undefined && body.quote !== null ? { quote: body.quote } : {}),
       });
-      if ("alreadyResolved" in result && result.alreadyResolved) {
+      if (result.deduped || ("alreadyResolved" in result && result.alreadyResolved)) {
         return { status: 200, body: { ok: true, ...result } };
       }
       return { status: 201, body: { ok: true, ...result } };

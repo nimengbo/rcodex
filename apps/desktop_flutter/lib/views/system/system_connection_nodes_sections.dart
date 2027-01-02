@@ -562,6 +562,7 @@ class _SystemConnectionSectionState extends State<SystemConnectionSection> {
                     decoration: BoxDecoration(
                       color: danger.soft,
                       borderRadius: BorderRadius.circular(DesktopRadius.md),
+                      border: Border.all(color: danger.border),
                     ),
                     child: Text(
                       _accessError!,

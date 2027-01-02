@@ -1,3 +1,4 @@
+import type { LedgerChanges, LedgerMaps } from "./usage-ledger-changes.js";
 import type { ServerMessage, SessionOutputPayload } from "./protocol.js";
 import type { SessionTimelineEntry } from "./session-history.js";
 import type {
@@ -120,7 +121,7 @@ export class UsageLedgerStore {
   private hourlyCacheBuckets = new Map<string, UsageLedgerCacheBucket>();
   private updatedAt: string | undefined;
 
-  constructor(seed?: UsageLedgerSnapshot) {
+  constructor(seed?: UsageLedgerSnapshot, private readonly changes?: LedgerChanges) {
     if (!seed) {
       return;
     }
@@ -163,6 +164,15 @@ export class UsageLedgerStore {
     }
     this.updatedAt = seed.updatedAt;
     this.compactOldBuckets();
+  }
+
+  /** 仅供同步持久化使用，不复制或排序全量历史。 */
+  persistenceView(): LedgerMaps {
+    return {
+      sessions: this.sessions, hourlyBuckets: this.hourlyBuckets, rawHourlyBuckets: this.rawHourlyBuckets,
+      detailedHourlyBuckets: this.detailedHourlyBuckets, hourlyCacheBuckets: this.hourlyCacheBuckets,
+      updatedAt: this.updatedAt,
+    };
   }
 
   static fromHistories(
@@ -312,6 +322,7 @@ export class UsageLedgerStore {
         addCacheBucket(this.hourlyCacheBuckets.get(hour), usage.lastBreakdown),
       );
     }
+    this.changes?.record(hour, usage.sessionId, usage.lastTokens, usage.rawLastTokens, usage.lastBreakdown);
     this.updatedAt = usage.updatedAt;
     // 热路径直接用本条事件时间作基准，避免每次扫描全部桶。
     const eventTime = new Date(usage.updatedAt);
@@ -342,13 +353,14 @@ export class UsageLedgerStore {
     const cutoff = localDayStart(now);
     cutoff.setDate(cutoff.getDate() - USAGE_LEDGER_HOURLY_RETENTION_DAYS);
     const cutoffMs = cutoff.getTime();
-    compactNumberBuckets(this.hourlyBuckets, cutoffMs);
-    compactNumberBuckets(this.rawHourlyBuckets, cutoffMs);
+    compactNumberBuckets(this.hourlyBuckets, cutoffMs, this.changes);
+    compactNumberBuckets(this.rawHourlyBuckets, cutoffMs, this.changes);
     for (const [hour, sessions] of [...this.detailedHourlyBuckets.entries()]) {
       const target = compactedBucketKey(hour, cutoffMs);
       if (!target || target === hour) {
         continue;
       }
+      this.changes?.merge(hour, target);
       this.detailedHourlyBuckets.delete(hour);
       const merged = this.detailedHourlyBuckets.get(target) ?? new Map<string, UsageLedgerHourlyBreakdown>();
       for (const [sessionId, breakdown] of sessions) {
@@ -361,6 +373,7 @@ export class UsageLedgerStore {
       if (!target || target === hour) {
         continue;
       }
+      this.changes?.merge(hour, target);
       this.hourlyCacheBuckets.delete(hour);
       this.hourlyCacheBuckets.set(
         target,
@@ -386,6 +399,7 @@ export class UsageLedgerStore {
         continue;
       }
       this.sessions.set(sessionId, recovered);
+      this.changes?.dirtySessionIds.add(sessionId);
       recoveredCount += 1;
     }
     return recoveredCount;
@@ -642,12 +656,13 @@ function compactedBucketKey(hour: string, cutoffMs: number): string | undefined 
   return localDayStart(new Date(time)).toISOString();
 }
 
-function compactNumberBuckets(buckets: Map<string, number>, cutoffMs: number): void {
+function compactNumberBuckets(buckets: Map<string, number>, cutoffMs: number, changes?: LedgerChanges): void {
   for (const [hour, tokens] of [...buckets.entries()]) {
     const target = compactedBucketKey(hour, cutoffMs);
     if (!target || target === hour) {
       continue;
     }
+    changes?.merge(hour, target);
     buckets.delete(hour);
     buckets.set(target, (buckets.get(target) ?? 0) + tokens);
   }

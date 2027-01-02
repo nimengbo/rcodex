@@ -1,3 +1,4 @@
+import 'package:remote_vibecoding_mobile/theme/warm_paper_theme.dart';
 // This is a basic Flutter widget test.
 //
 // To perform an interaction with a widget in your test, use the WidgetTester
@@ -44,8 +45,8 @@ void main() {
 
     MaterialApp app() => tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(app().themeMode, ThemeMode.light);
-    expect(app().theme!.scaffoldBackgroundColor, const Color(0xFFF7F7F5));
-    expect(app().theme!.colorScheme.primary.computeLuminance(), lessThan(0.05));
+    expect(app().theme!.scaffoldBackgroundColor, WarmPaperTheme.tokens.pageBackground);
+    expect(app().theme!.colorScheme.primary, WarmPaperTheme.tokens.primary);
 
     final service = ServiceRegistry.appAppearanceSettings;
     expect(service.themePreset.storageValue, 'warmPaper');
@@ -57,7 +58,7 @@ void main() {
       AppThemePreset.fromStorageValue('warmPaper'),
     );
     await tester.pumpAndSettle();
-    expect(app().theme!.scaffoldBackgroundColor, const Color(0xFFF7F7F5));
+    expect(app().theme!.scaffoldBackgroundColor, WarmPaperTheme.tokens.pageBackground);
     expect((await service.loadThemePreset()).storageValue, 'warmPaper');
     expect(tester.takeException(), isNull);
   });

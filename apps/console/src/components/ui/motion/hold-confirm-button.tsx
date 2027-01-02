@@ -70,8 +70,8 @@ export function HoldConfirmButton({
   const pendingRef = React.useRef(pending)
   const mountedRef = React.useRef(true)
   const onConfirmRef = React.useRef(onConfirm)
-  onConfirmRef.current = onConfirm
-  pendingRef.current = pending
+  React.useLayoutEffect(() => { onConfirmRef.current = onConfirm })
+  React.useLayoutEffect(() => { pendingRef.current = pending })
 
   const clearRaf = React.useCallback(() => {
     if (rafRef.current !== null) {

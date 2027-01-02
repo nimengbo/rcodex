@@ -86,7 +86,8 @@ class SideHub extends ChangeNotifier {
           seq = null;
         }
         unawaited(session.load(session.id));
-        next = await showModalBottomSheet<String>(
+        next = await showAppModalBottomSheet<String>(
+          fullWidth: true,
           context: context,
           isScrollControlled: true,
           useSafeArea: true,
@@ -159,11 +160,11 @@ class _Panel extends StatefulWidget {
 class _PanelState extends State<_Panel> {
   SideSession get s => widget.s;
   Data? deleting;
-  final drag = DraggableScrollableController();
+  double extent = .74;
+  bool resizing = false;
   final feed = ScrollController();
   @override
   void dispose() {
-    drag.dispose();
     feed.dispose();
     super.dispose();
   }
@@ -172,26 +173,27 @@ class _PanelState extends State<_Panel> {
   @override
   Widget build(BuildContext context) {
     final t = context.appThemeTokens;
-    final kb = MediaQuery.viewInsetsOf(context).bottom;
-    final compact = MediaQuery.sizeOf(context).height * .92 - kb < 350;
-    if (kb > 0) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && drag.isAttached && drag.size < .92) drag.jumpTo(.92);
-      });
-    }
-    return DraggableScrollableSheet(
-      controller: drag,
-      expand: false,
-      initialChildSize: .74,
-      minChildSize: 0.48,
-      maxChildSize: .92,
-      snap: !MediaQuery.disableAnimationsOf(context),
-      snapSizes: const [.74],
-      builder: (context, scroll) => ListenableBuilder(
+    // 外壳已消费键盘高度，面板只根据原始视图判断是否需要展开。
+    final view = View.of(context);
+    final keyboard = view.viewInsets.bottom / view.devicePixelRatio;
+    final compact = MediaQuery.sizeOf(context).height * .92 - keyboard < 350;
+    return AnimatedFractionallySizedBox(
+      duration: resizing || MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 150),
+      curve: Curves.easeOut,
+      heightFactor: keyboard > 0 ? .92 : extent,
+      child: ListenableBuilder(
         listenable: s,
         builder: (context, _) {
           if (s.closed) return const SizedBox.shrink();
           final name = widget.names[widget.selected]!;
+          // 标题与成员名共用两行，拖拽区和点击区随系统字号同步增高。
+          final scaler = MediaQuery.textScalerOf(context);
+          final headerHeight =
+              (scaler.scale(17) * 1.4 + scaler.scale(12) * 1.4 + 12)
+                  .ceilToDouble()
+                  .clamp(54.0, double.infinity);
           final waiting = s.busy || s.active != null;
           // 键盘和较大字号并存时允许整体滚动，确认条与输入舱不能互相挤压。
           final minimumHeight =
@@ -209,101 +211,128 @@ class _PanelState extends State<_Panel> {
                 child: SizedBox(
                   height: box.maxHeight.clamp(minimumHeight, double.infinity),
                   child: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      12,
-                      0,
-                      12,
-                      kb.clamp(
-                        0.0,
-                        (box.maxHeight - minimumHeight).clamp(
-                          0.0,
-                          double.infinity,
-                        ),
-                      ),
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: Column(
                       children: [
                         SizedBox(
-                          height: 72,
-                          child: ListView(
-                            controller: scroll,
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            children: [
-                              Center(
-                                child: Container(
-                                  height: 4,
-                                  width: 36,
-                                  margin: const EdgeInsets.symmetric(
-                                    vertical: 8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: t.border,
-                                    borderRadius: BorderRadius.circular(8),
+                          height: 20 + headerHeight,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onVerticalDragStart: (_) =>
+                                setState(() => resizing = true),
+                            onVerticalDragCancel: () =>
+                                setState(() => resizing = false),
+                            onVerticalDragUpdate: (event) {
+                              if (keyboard > 0 || box.maxHeight <= 0) return;
+                              setState(() {
+                                extent =
+                                    (extent *
+                                            (1 -
+                                                event.delta.dy / box.maxHeight))
+                                        .clamp(.48, .92);
+                              });
+                            },
+                            onVerticalDragEnd: (_) {
+                              setState(() {
+                                resizing = false;
+                                if (keyboard == 0 &&
+                                    !MediaQuery.disableAnimationsOf(context)) {
+                                  extent = extent < .61
+                                      ? .48
+                                      : extent < .83
+                                      ? .74
+                                      : .92;
+                                }
+                              });
+                            },
+                            child: Column(
+                              children: [
+                                Center(
+                                  child: Container(
+                                    height: 4,
+                                    width: 36,
+                                    margin: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: t.border,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
                                   ),
                                 ),
-                              ),
-                              SizedBox(
-                                height: 52,
-                                child: Row(
-                                  children: [
-                                    botFace(
-                                      context,
-                                      widget.selected,
-                                      30,
-                                      direct: widget.avatars[widget.selected],
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: softBox(
-                                        t.surface,
-                                        SizedBox(
-                                          height: 48,
-                                          child: Column(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.center,
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                context.tr('旁聊'),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: sheetTitle,
-                                              ),
-                                              Flexible(
-                                                child: Text(
-                                                  '$name${widget.busy.contains(widget.selected) ? ' · ${context.tr('忙碌')}' : ''}${widget.names.length > 1 ? ' ▾' : ''}',
+                                SizedBox(
+                                  height: headerHeight,
+                                  child: Row(
+                                    children: [
+                                      botFace(
+                                        context,
+                                        widget.selected,
+                                        30,
+                                        direct: widget.avatars[widget.selected],
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: softBox(
+                                          t.surface,
+                                          SizedBox(
+                                            height: headerHeight - 12,
+                                            child: Column(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  context.tr('旁聊'),
                                                   maxLines: 1,
                                                   overflow:
                                                       TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    color: t.textMuted,
+                                                  style: sheetTitle.copyWith(
+                                                    height: 1.4,
                                                   ),
                                                 ),
-                                              ),
-                                            ],
+                                                Flexible(
+                                                  child: Text(
+                                                    '$name${widget.busy.contains(widget.selected) ? ' · ${context.tr('忙碌')}' : ''}${widget.names.length > 1 ? ' ▾' : ''}',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 12,
+                                                      height: 1.4,
+                                                      color: t.textMuted,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
+                                          flat: true,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 6,
+                                          ),
+                                          tap:
+                                              widget.names.length > 1 && !s.busy
+                                              ? member
+                                              : null,
                                         ),
-                                        tap: widget.names.length > 1 && !s.busy
-                                            ? member
-                                            : null,
                                       ),
-                                    ),
-                                    IconButton(
-                                      onPressed: s.busy ? null : history,
-                                      tooltip: context.tr('历史旁聊'),
-                                      icon: const Icon(Icons.history),
-                                    ),
-                                    IconButton(
-                                      onPressed: () => Navigator.pop(context),
-                                      tooltip: context.tr('收起'),
-                                      icon: const Icon(Icons.close),
-                                    ),
-                                  ],
+                                      IconButton(
+                                        onPressed: s.busy ? null : history,
+                                        tooltip: context.tr('历史旁聊'),
+                                        icon: const Icon(Icons.history),
+                                      ),
+                                      IconButton(
+                                        onPressed: () => Navigator.pop(context),
+                                        tooltip: context.tr('收起'),
+                                        icon: const Icon(Icons.close),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                         if (s.busy)
@@ -393,7 +422,7 @@ class _PanelState extends State<_Panel> {
                                 right: 2,
                               ),
                             ),
-                          composer(t, name, compact, waiting, kb),
+                          composer(t, name, compact, waiting, keyboard),
                         ],
                       ],
                     ),

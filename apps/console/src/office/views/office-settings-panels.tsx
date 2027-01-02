@@ -123,7 +123,7 @@ export function OfficeSkillsPanel({
   const [plugins, setPlugins] = React.useState<PluginView[]>([])
   const [loading, setLoading] = React.useState(true)
   const onSummaryChangeRef = React.useRef(onSummaryChange)
-  onSummaryChangeRef.current = onSummaryChange
+  React.useLayoutEffect(() => { onSummaryChangeRef.current = onSummaryChange })
 
   React.useEffect(() => {
     let alive = true
@@ -304,7 +304,7 @@ export function OfficeMemoryPanel({
   const [pendingDelete, setPendingDelete] = React.useState<OfficeMemoryItem | null>(null)
   const draftInputRef = React.useRef<HTMLInputElement>(null)
   const onSummaryChangeRef = React.useRef(onSummaryChange)
-  onSummaryChangeRef.current = onSummaryChange
+  React.useLayoutEffect(() => { onSummaryChangeRef.current = onSummaryChange })
 
   const loadMemories = React.useCallback(async () => {
     setLoading(true)

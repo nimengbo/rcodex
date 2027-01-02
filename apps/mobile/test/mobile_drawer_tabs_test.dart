@@ -1,3 +1,4 @@
+import 'package:remote_vibecoding_mobile/features/style_packs/palette.dart';
 import 'package:remote_vibecoding_mobile/di/service_registry.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -283,10 +284,33 @@ void main() {
     for (final theme in [
       AppThemeFactory.warmPaper(),
       AppThemeFactory.developerDark(),
+      AppThemeFactory.warmCharcoal(),
+      AppThemeFactory.professionalLight(),
+      for (final pack in officialPacks)
+        for (final base in [
+          AppThemeFactory.warmPaper(),
+          AppThemeFactory.warmCharcoal(),
+        ])
+          applyPack(base, pack),
     ]) {
       final tokens = theme.extension<AppThemeTokens>()!;
       final active = tokens.drawerTile(true, tokens.drawerEnd);
       final idle = tokens.drawerTile(false, tokens.drawerEnd);
+      expect(tokens.drawerEnd, tokens.pageBackgroundAlt);
+      expect(
+        (tokens.drawerCanvas(const SizedBox()) as ColoredBox).color,
+        tokens.pageBackgroundAlt,
+      );
+      expect(
+        tokens.drawerGlass,
+        tokens.night ? tokens.surfaceRaised : tokens.surface,
+      );
+      expect(active.border, isNull);
+      expect(idle.border, isNull);
+      expect(
+        contrast(tokens.textPrimary, tokens.paper),
+        greaterThanOrEqualTo(4.5),
+      );
       expect(active.color, tokens.paper);
       expect(active.color, isNot(idle.color));
       expect(active.boxShadow, tokens.night ? isNull : isNotEmpty);
@@ -439,7 +463,7 @@ void main() {
       final tabBotGroups = tester.getRect(
         find.byKey(const ValueKey('drawer-tab-botgroups')),
       );
-      // 顺序固定：会话 | 智能体 | 协作群，40dp 软轨与 34dp 滑块，触控高度 ≥ 44dp
+      // 顺序固定：会话 | 智能体 | 协作群，0.5dp 通线与 2dp 指示条，触控高度 ≥ 44dp
       expect(tabSessions.left, lessThan(tabTaskBots.left));
       expect(tabTaskBots.left, lessThan(tabBotGroups.left));
       expect(tabSessions.height, greaterThanOrEqualTo(44));
@@ -453,20 +477,27 @@ void main() {
         tester
             .getSize(find.byKey(const ValueKey('drawer-category-tab-track')))
             .height,
-        40.0,
+        .5,
       );
       expect(
         tester
             .getSize(find.byKey(const ValueKey('drawer-category-tab-thumb')))
             .height,
-        34.0,
+        2.0,
       );
       final thumbDeco = thumbContainer.decoration! as BoxDecoration;
-      expect(thumbDeco.gradient, isNull);
       expect(
-        (trackContainer.decoration! as BoxDecoration).border,
-        isNull,
+        thumbDeco.color,
+        AppThemeFactory.warmPaper().extension<AppThemeTokens>()!.primary,
       );
+      expect(
+        tester
+            .getRect(find.byKey(const ValueKey('drawer-category-tab-thumb')))
+            .center
+            .dx,
+        closeTo(tabSessions.center.dx, .01),
+      );
+      expect((trackContainer.decoration! as BoxDecoration).border, isNull);
       expect(find.byIcon(Icons.chat_bubble_outline_rounded), findsOneWidget);
       expect(find.byIcon(Icons.smart_toy_outlined), findsOneWidget);
       expect(find.byIcon(Icons.groups_outlined), findsOneWidget);
@@ -486,18 +517,22 @@ void main() {
         findsOneWidget,
       );
 
-      // 切换至「协作群」，检查暗色主题 + 暖白选中图标（无跳色青蓝）+ 协作群降噪 + 会话恢复未读点
+      // 切换至「协作群」，检查暗色主题 + 主题色选中图标+ 协作群降噪 + 会话恢复未读点
       final darkTheme = AppThemeFactory.warmCharcoal();
       await tester.pumpWidget(buildTabs(theme: darkTheme));
       updateState(() => active = DrawerCategoryTab.botgroups);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
+      expect(
+        tester.getCenter(find.byKey(const ValueKey('drawer-category-tab-thumb'))).dx,
+        closeTo(tabBotGroups.center.dx, .01),
+      );
       final selectedIcon = tester.widget<Icon>(
         find.byIcon(Icons.groups_outlined),
       );
       expect(
         selectedIcon.color,
-        darkTheme.extension<AppThemeTokens>()!.textPrimary,
+        darkTheme.extension<AppThemeTokens>()!.primary,
       );
       expect(
         find.byKey(const ValueKey('drawer-tab-dot-botgroups')),
@@ -981,6 +1016,18 @@ void main() {
         // 长按置顶越过待确认项，取消失败仍保留已确认顺序。
         final target = find.text('智能体 7 号');
         final attention = find.text('智能体 1 号');
+        void expectBareTile(String key) {
+          final row = find.byKey(ValueKey(key));
+          final tile = tester.widget<AnimatedContainer>(
+            find.ancestor(of: row, matching: find.byType(AnimatedContainer)).first,
+          );
+          final style = tile.decoration! as BoxDecoration;
+          expect(style.color, Colors.transparent);
+          expect(style.border, isNull);
+          expect(tester.getSize(row).height, greaterThanOrEqualTo(44));
+        }
+        expectBareTile('drawer-taskbot-tile-bot-1');
+        expect(find.byKey(const ValueKey('taskbot-avatar-attention-bot-1')), findsOneWidget);
         for (final label in ['置顶智能体', '取消置顶']) {
           await tester.longPress(target);
           await tester.pump();
@@ -1028,6 +1075,8 @@ void main() {
         expect(find.text('协作群 1 组'), findsOneWidget);
         expect(find.text('协作群 5 组'), findsOneWidget);
         expect(find.text('协作群 6 组'), findsOneWidget);
+        expectBareTile('drawer-botgroup-tile-group-1');
+        expect(find.byKey(const ValueKey('drawer-botgroup-pending-ask-group-1')), findsOneWidget);
         final group1DyBeforeRefresh = tester
             .getTopLeft(find.byKey(const ValueKey('drawer-botgroup-tile-group-1')))
             .dy;

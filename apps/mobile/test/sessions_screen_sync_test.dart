@@ -16,13 +16,13 @@ void main() {
     expect(
       composer.replaceAll(RegExp(r'\s+'), ''),
       contains(
-        'maxLines:visibleHeight<340?1:visibleHeight<460?2:elevated?(compact?2:3):8,',
+        'maxLines:visibleHeight<460?2:elevated?(compact?2:3):8,',
       ),
     );
-    expect(composer, contains('textInputAction: TextInputAction.newline,'));
+    expect(composer.replaceAll(RegExp(r'\s+'), ''), contains('textInputAction:enterToSend?TextInputAction.send:TextInputAction.newline,'));
     expect(composer, contains('hintMaxLines: 1,'));
     expect(composer, contains('compact ? 8 : 10,'));
-    expect(composer, contains('height: compact ? 42 : 52,'));
+    expect(composer, contains('height: compact ? 44 : 52,'));
     expect(source, contains('SessionCreationPane('));
   });
 
@@ -50,7 +50,8 @@ void main() {
     expect(paneSource, contains('onSessionChanged: onSessionChanged'));
     expect(screenSource, contains('_relayNoticeGraceTimer'));
     expect(screenSource, contains('milliseconds: 2200'));
-    expect(screenSource, contains('detailGatewaySocket.hasActiveTarget'));
-    expect(screenSource, contains('detailGatewaySocket.reconnect()'));
+    final connection = File('lib/features/sessions/state/sessions_connection.dart').readAsStringSync();
+    expect(connection, contains('detailGatewaySocket.switchTunnelEndpoint(url)'));
+    expect(connection, contains('gatewaySocket.switchTunnelEndpoint(url)'));
   });
 }

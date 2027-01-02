@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -44,6 +45,10 @@ Future<void> _pumpUi(WidgetTester tester) async {
 }
 
 void main() {
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('com.llfbandit.record/messages'), (_) async => null);
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
     await loadSettingsReviewFonts();

@@ -1,3 +1,4 @@
+import { waitForTestState } from "./test-support/wait.test.js";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -795,6 +796,7 @@ test("BotGroup liveActivities[].plan 独立更新与清空，正式回复挂载 
     sessions,
   });
 
+  t.after(() => bgService.dispose());
   const group = await bgService.createGroup({
     name: "Plan验证群",
     members: [
@@ -809,7 +811,7 @@ test("BotGroup liveActivities[].plan 独立更新与清空，正式回复挂载 
   await bgService.sendGroupMessage(group.id, {
     content: "@backend @qa 并行处理各自任务",
   });
-  await new Promise((r) => setTimeout(r, 40));
+  await waitForTestState(() => startedQueue.length === 2 && sessions["terminalResolvers"].size === 2);
   assert.equal(startedQueue.length, 2);
 
   const s1 = startedQueue[0]!.sessionId;
@@ -860,7 +862,7 @@ test("BotGroup liveActivities[].plan 独立更新与清空，正式回复挂载 
   // 成员 1 正式答复，成员 2 输出 [PASS]
   sessions.completeSession(s1, "成员一已完成全部改动。");
   sessions.completeSession(s2, "[PASS]");
-  await new Promise((r) => setTimeout(r, 60));
+  await bgService.waitForIdle();
 
   const timelineFinal = await bgService.getTimeline(group.id);
   const progressMsgs = timelineFinal.messages.filter((m) => m.kind === "bot_progress");

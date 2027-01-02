@@ -3166,7 +3166,7 @@ test("Bot World 花名册 botgroups.listBots 脱敏/500条上限、三层归属�
 
     const bot001Item = rosterDefault.find((b) => b.id === "bot-001")!;
     assert.equal(bot001Item.groups.length, 32, "单只智能体 groups 最多保留 32 个群");
-    assert.equal(bot001Item.role, "lead");
+    assert.equal(bot001Item.role, "负责架构 doc.md 规划与把关");
     assert.equal(bot001Item.groups[0]?.handle, "rd-lead");
 
     // 3. 验证三层归属解析优先级（内存实时绑定 > 持久化索引 > 标题反查）与 5s TTL 缓存

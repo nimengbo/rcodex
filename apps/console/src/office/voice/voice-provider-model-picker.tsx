@@ -176,6 +176,10 @@ export function VoiceProviderModelPicker({
     [focusVisibleSearchInput]
   )
 
+  const onProviderClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    handleSelectProvider(event.currentTarget.dataset.providerKey!)
+  }
+
   const handleCommitModel = React.useCallback(
     (nextModelId: string) => {
       if (!focusedProvider) return
@@ -552,7 +556,8 @@ export function VoiceProviderModelPicker({
                     <button
                       key={prov.key}
                       type="button"
-                      onClick={() => handleSelectProvider(prov.key)}
+                      data-provider-key={prov.key}
+                      onClick={onProviderClick}
                       className={cn(
                         "flex min-h-[36px] w-full items-center gap-2 rounded-[var(--radius-lg)] px-2 py-1.5 text-left transition-[background-color,box-shadow,color] duration-[var(--rc-motion-micro)] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
                         isFocused
@@ -682,7 +687,8 @@ export function VoiceProviderModelPicker({
                     <button
                       key={prov.key}
                       type="button"
-                      onClick={() => handleSelectProvider(prov.key)}
+                      data-provider-key={prov.key}
+                      onClick={onProviderClick}
                       className={cn(
                         "inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs transition-[background-color,box-shadow,color] duration-[var(--rc-motion-micro)] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
                         isFocused

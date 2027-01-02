@@ -204,7 +204,9 @@ class CompactFileTruncatedBanner extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
       ),
       child: Text(
-        context.tr('当前目录条目较多（共 $totalCount 项），仅展示前 $visibleCount 项。'),
+        context.tr('当前目录条目较多（共 {total} 项），仅展示前 {visible} 项。')
+            .replaceAll('{total}', '$totalCount')
+            .replaceAll('{visible}', '$visibleCount'),
         style: Theme.of(
           context,
         ).textTheme.labelSmall?.copyWith(fontSize: 11, color: tokens.warning),

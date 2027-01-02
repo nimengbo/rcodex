@@ -35,13 +35,14 @@ export function detectConsolePlatform(): ConsoleDetectedPlatform {
 
 /** 将界面字体模式固化同步到根元素 data-font-mode="enhanced"。 */
 export function applyConsoleFontMode(_mode: ConsoleFontMode = "enhanced"): void {
+  void _mode
   if (typeof document === "undefined") return
   document.documentElement.dataset.fontMode = "enhanced"
 }
 
 /** 固化写入 enhanced（将历史 system 缓存归位）并广播变更。 */
 export function writeConsoleFontMode(_mode: ConsoleFontMode = "enhanced"): void {
-  applyConsoleFontMode("enhanced")
+  applyConsoleFontMode(_mode)
   if (typeof window === "undefined") return
   try {
     window.localStorage.setItem(CONSOLE_FONT_MODE_STORAGE_KEY, "enhanced")
@@ -75,7 +76,7 @@ export function useConsoleFontMode(): [ConsoleFontMode, (mode: ConsoleFontMode) 
 
   const setMode = React.useCallback((_next: ConsoleFontMode) => {
     setModeState("enhanced")
-    writeConsoleFontMode("enhanced")
+    writeConsoleFontMode(_next)
   }, [])
 
   return [mode, setMode]

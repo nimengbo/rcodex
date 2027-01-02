@@ -92,6 +92,7 @@ test("handlePlatformRoutes 为 PUT/POST /console-api/relay 读取请求体并返
     req.method = method;
     req.url = "/console-api/relay";
     let statusCode = 0;
+    req.headers = {};
     const headers: Record<string, string | string[]> = {};
     let bodyText = "";
     const res = {

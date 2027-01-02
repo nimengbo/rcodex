@@ -1,3 +1,4 @@
+import 'package:remote_vibecoding_mobile/services/attachment_file_cache_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -313,6 +314,9 @@ void main() {
     );
     final manager = AppCacheManagementService(
       imageCache: imageCache,
+      inlineThumbCache: GeneratedImageCacheService(rootDirectoryProvider: () async => root),
+      inlineOriginalCache: GeneratedImageCacheService(rootDirectoryProvider: () async => root),
+      attachmentCache: AttachmentFileCacheService(rootDirectoryProvider: () async => root),
       avatarCache: avatarCache,
       faviconCache: faviconCache,
     );

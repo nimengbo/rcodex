@@ -38,7 +38,14 @@ Future<void> _waitFor(WidgetTester tester, bool Function() ready) async {
       () => Future<void>.delayed(const Duration(milliseconds: 15)),
     );
     await tester.pump(const Duration(milliseconds: 16));
-    if (ready()) return;
+    if (ready()) {
+      // 详情首帧之后还会发起回环 HTTP 请求，切换空间前让请求完成握手。
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      return;
+    }
   }
   expect(ready(), isTrue, reason: '页面未在预期时间内收敛到目标状态');
 }
@@ -89,6 +96,11 @@ class _MainTargetFixture {
     final fixture = _MainTargetFixture(server);
     server.listen((req) async {
       final path = req.uri.path;
+      if (path.endsWith('/stream')) {
+        req.response.statusCode = HttpStatus.noContent;
+        await req.response.close();
+        return;
+      }
       req.response.headers.contentType = ContentType.json;
       if (path == '/sessions') {
         req.response.write(
@@ -132,7 +144,7 @@ class _MainTargetFixture {
         );
       } else if (path == '/botgroups') {
         req.response.write(jsonEncode({'groups': fixture.groups}));
-      } else if (path == '/botgroups/group-1/messages') {
+      } else if (path == '/botgroups/group-1/messages' || path == '/botgroups/group-1/timeline') {
         req.response.write(
           jsonEncode({
             'group':
@@ -178,6 +190,10 @@ class _MainTargetFixture {
 }
 
 void main() {
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('com.llfbandit.record/messages'), (_) async => null);
+  });
   testWidgets('冷启动直达上次停留的智能体或协作群且不闪烁会话页，多空间互不串扰', (tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(390, 844);

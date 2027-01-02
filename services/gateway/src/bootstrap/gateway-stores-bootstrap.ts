@@ -24,7 +24,7 @@ import { SessionTokenUsageStore } from "../session-token-usage.js";
 import { UndoWorkspaceAccess } from "../turn-file-undo-files.js";
 import { TurnFileUndoService } from "../turn-file-undo-service.js";
 import { TurnFileUndoStore } from "../turn-file-undo-store.js";
-import { UsageLedgerStore, type LightweightLlmUsageRecord } from "../usage-ledger.js";
+import type { LightweightLlmUsageRecord } from "../usage-ledger.js";
 
 export interface GatewayStoresBootstrapDeps {
   config: GatewayConfig;
@@ -56,7 +56,8 @@ export function createGatewayStores(deps: GatewayStoresBootstrapDeps) {
     );
   }
   const sessionTokenUsageSnapshot = persistence.loadSessionTokenUsage();
-  const usageLedgerStore = new UsageLedgerStore(persistence.loadUsageLedger());
+  const ledger = persistence.openUsageLedger();
+  const usageLedgerStore = ledger.store;
   const recoveredUsageSessionCount =
     usageLedgerStore.recoverFromSessionTokenUsage(sessionTokenUsageSnapshot);
   if (recoveredUsageSessionCount > 0) {
@@ -64,13 +65,14 @@ export function createGatewayStores(deps: GatewayStoresBootstrapDeps) {
       `[gateway] 已从会话 Token 快照恢复 ${recoveredUsageSessionCount} 个全局账本会话`,
     );
   }
-  persistence.saveUsageLedger(usageLedgerStore.toSnapshot());
+  ledger.schedule();
   const modelPricingCatalog = new ModelPricingCatalogService({
     cacheFilePath: path.join(dataDirectoryPath, "model-pricing-cache.json"),
     userAgent: `rcodex-gateway/${config.gatewayVersion}`,
   });
   modelPricingCatalog.ensureFreshInBackground();
-  const sessionTokenUsageStore = new SessionTokenUsageStore(sessionTokenUsageSnapshot);
+  const sessionTokenUsageStore = new SessionTokenUsageStore(sessionTokenUsageSnapshot,
+    (id, token, time) => ledger.tokens().change(id, token, time));
   const codexImportSyncCursorStore = new CodexImportSyncCursorStore(
     persistence.loadCodexImportSyncCursors(),
     (snapshot) => {
@@ -95,7 +97,6 @@ export function createGatewayStores(deps: GatewayStoresBootstrapDeps) {
   if (clearedAcpContextCount > 0) {
     console.info(`[gateway] 已清除 ${clearedAcpContextCount} 个 ACP 会话的旧上下文估值，累计消耗保留`);
   }
-  persistence.saveSessionTokenUsage(sessionTokenUsageStore.toSnapshot());
 
   const turnFileUndoRoot = path.join(dataDirectoryPath, "turn-file-undo");
   const turnFileUndo = new TurnFileUndoService({
@@ -215,11 +216,9 @@ export function createGatewayStores(deps: GatewayStoresBootstrapDeps) {
       persistence.appendSessionHistory(sessionId, entry);
       sessionInsightService.record(sessionId, entry);
       if (usageLedgerStore.recordTimelineEntry(entry)) {
-        persistence.scheduleUsageLedgerSave(() => usageLedgerStore.toSnapshot());
+        ledger.schedule();
       }
-      if (sessionTokenUsageStore.recordTimelineEntry(entry)) {
-        persistence.scheduleSessionTokenUsageSave(() => sessionTokenUsageStore.toSnapshot());
-      }
+      sessionTokenUsageStore.recordTimelineEntry(entry);
     },
   );
   const subagentHistoryStore = new SessionSubagentHistoryStore({
@@ -239,7 +238,7 @@ export function createGatewayStores(deps: GatewayStoresBootstrapDeps) {
     usageLedgerStore,
     recordLightweightUsage: (record: LightweightLlmUsageRecord) => {
       if (usageLedgerStore.recordLightweightUsage(record)) {
-        persistence.scheduleUsageLedgerSave(() => usageLedgerStore.toSnapshot());
+        ledger.schedule();
       }
     },
     modelPricingCatalog,

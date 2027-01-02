@@ -26,8 +26,8 @@ function isValidSandboxFileHref(href: string): boolean {
   const match = SANDBOX_FILE_HREF_RE.exec(href.trim())
   if (!match) return false
   const rawPath = match[1]
-  if (/[\x00-\x1f\x7f]/.test(rawPath)) return false
-  let decoded = rawPath
+  if (Array.from(rawPath).some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) return false
+  let decoded: string
   try {
     decoded = decodeURIComponent(rawPath)
   } catch {

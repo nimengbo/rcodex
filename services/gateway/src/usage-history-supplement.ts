@@ -1,6 +1,6 @@
 export const USAGE_HISTORY_SUPPLEMENT_VERSION = 1 as const;
 export const USAGE_HISTORY_SUPPLEMENT_MAX_SESSIONS = 20_000;
-export const USAGE_HISTORY_SUPPLEMENT_MAX_DAYS = 366;
+export const USAGE_HISTORY_SUPPLEMENT_MAX_DAYS = 3650;
 export const USAGE_HISTORY_SUPPLEMENT_MAX_FILE_BYTES = 16 * 1024 * 1024;
 
 export interface UsageHistorySupplementSession {

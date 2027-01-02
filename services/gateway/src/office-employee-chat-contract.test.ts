@@ -234,7 +234,8 @@ test("TaskBotChatMessage officePlanMode: 正常完成才打标，失败/中断�
     lastAssistant = [...thread.messages].reverse().find((m) => m.role === "assistant");
     assert.equal(lastUser?.officePlanMode, undefined);
     assert.equal(lastAssistant?.officePlanMode, undefined);
+    await service.waitForIdle();
   } finally {
-    await fs.rm(rootDir, { recursive: true, force: true });
+    await fs.rm(rootDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });

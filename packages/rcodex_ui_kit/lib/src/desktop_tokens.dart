@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-enum DesktopAccent { graphite, blue, emerald, violet, amber, custom, vermilion }
+enum DesktopAccent { graphite, blue, emerald, violet, amber, custom }
 
 enum DesktopTone { neutral, info, success, warning, danger }
 
@@ -41,7 +41,7 @@ typedef DesktopDomainPalette = ({Color bg, Color fg, Color border});
 final class RcodexDesktopTokens extends ThemeExtension<RcodexDesktopTokens> {
   const RcodexDesktopTokens({
     required this.brightness,
-    this.accent = DesktopAccent.vermilion,
+    this.accent = DesktopAccent.graphite,
     this.customColor,
   }) : _lerpFrom = null,
        _lerpTo = null,
@@ -362,7 +362,6 @@ final class RcodexDesktopTokens extends ThemeExtension<RcodexDesktopTokens> {
       return Color.lerp(from.primary, to.primary, t)!;
     }
     return switch (accent) {
-      DesktopAccent.vermilion => _color(0xFFB04E35, 0xFFDC785A),
       DesktopAccent.graphite => _color(0xFF201F1C, 0xFFF1EFEA),
       DesktopAccent.blue => _color(0xFF2563EB, 0xFF5398FF),
       DesktopAccent.emerald => _color(0xFF008754, 0xFF24BA82),
@@ -373,9 +372,6 @@ final class RcodexDesktopTokens extends ThemeExtension<RcodexDesktopTokens> {
   }
 
   Color get onPrimary {
-    if (accent == DesktopAccent.vermilion) {
-      return _color(0xFFFFFDFB, 0xFF171210);
-    }
     if (_graphite) return _color(0xFFFFFDF6, 0xFF141311);
     if (!dark || accent == DesktopAccent.custom) {
       return primary.computeLuminance() >= 0.179 ? Colors.black : Colors.white;
@@ -390,11 +386,7 @@ final class RcodexDesktopTokens extends ThemeExtension<RcodexDesktopTokens> {
   }
 
   Color get brandDot => _graphite ? _color(0xFFD94E2A, 0xFFF06440) : primary;
-  Color get focusRing => _graphite
-      ? _color(0xFF857F74, 0xFF858077)
-      : accent == DesktopAccent.vermilion
-      ? _color(0xFFBD5E44, 0xFFDC785A)
-      : primary;
+  Color get focusRing => _graphite ? _color(0xFF857F74, 0xFF858077) : primary;
 
   Color _customPrimary() {
     final seed = customColor?.withAlpha(255);

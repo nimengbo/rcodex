@@ -416,7 +416,6 @@ export const SkillBundleImportTab = React.forwardRef<
             <input
               ref={folderInputRef}
               type="file"
-              // eslint-disable-next-line react/no-unknown-property
               {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
               multiple
               className="hidden"

@@ -119,7 +119,6 @@ extension BotGroupDetailSync<T extends BotGroupDetailTarget>
           detailOutbound.dispatchHandoff = null;
         }
       });
-      detailOutbound.reconcileOutbound(deduped);
       saveDetailCache(immediate: true);
       _checkNewPendingApprovalHaptic();
       _syncLiveInputRequests();
@@ -231,7 +230,6 @@ extension BotGroupDetailSync<T extends BotGroupDetailTarget>
           detailOutbound.dispatchHandoff = null;
         }
       });
-      detailOutbound.reconcileOutbound(resp.messages);
       if (staleAskSeqs.isNotEmpty && widget.fetchTimeline == null) {
         unawaited(_refreshSettledAsksBySeq(epoch, groupId, staleAskSeqs));
       }
@@ -303,7 +301,6 @@ extension BotGroupDetailSync<T extends BotGroupDetailTarget>
         hasMore = resp.hasMore && older.isNotEmpty;
         loadingOlder = false;
       });
-      detailOutbound.reconcileOutbound(older);
       saveDetailCache();
     } catch (error) {
       if (!mounted || epoch != activeGroupEpoch) return;

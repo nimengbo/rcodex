@@ -85,7 +85,7 @@ export function LocalFolderFinder({ open, onLocationChange }: LocalFolderFinderP
   const searchInputRef = React.useRef<HTMLInputElement | null>(null)
   const pathInputRef = React.useRef<HTMLInputElement | null>(null)
   const placesRef = React.useRef<FilesystemPlaceItem[]>([])
-  placesRef.current = places
+  React.useLayoutEffect(() => { placesRef.current = places })
 
   const loadDirectory = React.useCallback(
     async (targetPath: string, placesList?: FilesystemPlaceItem[]) => {

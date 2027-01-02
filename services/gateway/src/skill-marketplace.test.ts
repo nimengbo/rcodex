@@ -152,7 +152,7 @@ test("L1 内置技能市场索引满足体量、模板 100% 覆盖、8 个 Start
   assert.equal(doc.starterPacks.length, 8);
 
   const catalog = await loadBuiltinTemplateCatalog();
-  assert.equal(catalog.roles.length, 11);
+  assert.equal(catalog.roles.length, 19);
   const requiredSkillIds = new Set<string>();
   for (const role of catalog.roles) {
     for (const skillId of role.recommendedSkills) {

@@ -87,7 +87,7 @@ class _GatewayUpdateScreenState extends State<GatewayUpdateScreen>
                   ),
                   if (version.isNotEmpty)
                     Text(
-                      'v$version',
+                      context.tr('v$version'),
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         fontSize: 11.5,
                         color: tokens.textMuted,

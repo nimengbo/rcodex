@@ -35,12 +35,12 @@ void main() {
     expect((inputTop.dy - imageTop.dy).abs(), lessThan(24));
   });
 
-  testWidgets('验证码与登录表单共享圆角输入样式和48dp图像区', (tester) async {
+  testWidgets('验证码与登录表单共享圆角输入样式和52dp图像区', (tester) async {
     await _pumpPanel(tester, width: 460);
 
     expect(
       tester.getSize(find.byKey(const Key('captcha-image-box'))).height,
-      48,
+      52,
     );
     final captchaField = tester.widget<TextField>(
       find.descendant(
@@ -49,7 +49,10 @@ void main() {
       ),
     );
     expect(captchaField.decoration?.enabledBorder, isA<OutlineInputBorder>());
-    expect(captchaField.decoration?.enabledBorder?.borderSide, BorderSide.none);
+    final side = captchaField.decoration!.enabledBorder!.borderSide;
+    expect(side.style, BorderStyle.solid);
+    expect(side.width, .5);
+    expect(side.color.a, closeTo(.78, .001));
   });
 
   testWidgets('算术验证码只接受一个数字并使用数字键盘', (tester) async {

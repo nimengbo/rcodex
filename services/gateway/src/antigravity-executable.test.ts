@@ -1,3 +1,4 @@
+import { invalidateCliDiscoveryCache } from "./cli-discovery.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -28,12 +29,13 @@ test("PATH 无 agy 时，ACP 与检测共用默认安装位置，并能探测账
   const executable = path.join(installDir, "agy");
   const fixture = new URL("../test-fixtures/antigravity-acp.mjs", import.meta.url).href;
   await writeFile(executable, `#!/usr/bin/env node\nprocess.argv.push("models");\nimport(${JSON.stringify(fixture)});\n`, { mode: 0o755 });
+  invalidateCliDiscoveryCache();
   assert.equal(findAntigravityExecutable()?.executable, executable);
   assert.equal(profile.resolveCommand(), executable);
   assert.equal((await runtime.probeAuthStatus()).loggedIn, true);
   const models = await runtime.discoverModels(AbortSignal.timeout(5000));
   assert.deepEqual(models.map(model => model.id), ["model-a", "model-b"]);
-  process.env.RCODEX_ANTIGRAVITY_COMMAND = "/custom/antigravity";
-  assert.equal(profile.resolveCommand(), "/custom/antigravity");
+  process.env.RCODEX_ANTIGRAVITY_COMMAND = process.execPath;
+  assert.equal(profile.resolveCommand(), process.execPath);
   assert.equal(profile.resolveCommand("/override/agy"), "/override/agy");
 });

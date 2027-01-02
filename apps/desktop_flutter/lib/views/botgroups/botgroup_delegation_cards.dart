@@ -848,9 +848,8 @@ class _TargetTaskCard extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: DesktopShimmerText(
+                    child: Text(
                       live.label,
-                      running: state.status == DelegationBranchStatus.running,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: DesktopType.caption.copyWith(

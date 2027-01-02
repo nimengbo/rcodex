@@ -1,6 +1,6 @@
 import '../../theme/app_contrast.dart';
 import '../../widgets/app_icon_action.dart';
-import '../../theme/app_elevation_tokens.dart';
+import '../../theme/app_radius_tokens.dart';
 import 'package:flutter/material.dart';
 import '../../l10n/app_text.dart';
 import '../../models/botgroup.dart';
@@ -204,7 +204,8 @@ class _GroupDirectoryState extends State<GroupDirectory> {
             duration: const Duration(milliseconds: 180),
             child: child,
           );
-    final colors = SegmentColors(t);
+    final warningBg = Color.alphaBlend(t.warningSoft, t.drawerEnd);
+    final runningBg = Color.alphaBlend(t.primarySoft, t.drawerEnd);
     final filtered = searchGroups(widget.groups, input.text);
     final a = seq(badge?['attentionCount']), r = seq(badge?['runningCount']);
     void toggle() => setState(() {
@@ -214,87 +215,99 @@ class _GroupDirectoryState extends State<GroupDirectory> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
           child: Row(
             children: [
               Expanded(
-                child: softBox(
-                  t.surface,
-                  SizedBox(
-                    height: 44,
-                    child: Row(
-                      spacing: 5,
-                      children: [
-                        Icon(
-                          Icons.view_agenda_outlined,
-                          color: t.primary,
-                          size: 17,
-                        ),
-                        Expanded(
-                          child: Text(
-                            context.tr('任务看板'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        if (badge != null)
-                          Flexible(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Row(
-                                spacing: 4,
-                                children: [
-                                  if (a > 0)
-                                    tag(
-                                      t.warningSoft,
-                                      t.warningText,
-                                      '$a ${context.tr('待关注')}',
-                                    ),
-                                  if (r > 0)
-                                    tag(
-                                      t.primarySoft,
-                                      t.primary,
-                                      '$r ${context.tr('进行中')}',
-                                    ),
-                                  if (a + r == 0)
-                                    tag(
-                                      t.surface,
-                                      t.textMuted,
-                                      context.tr('今日暂无待办'),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        Icon(Icons.chevron_right, size: 16, color: t.textMuted),
-                      ],
-                    ),
-                  ),
-                  radius: 14,
-                  padding: const EdgeInsets.symmetric(horizontal: 9),
-                  tap: () async {
+                child: InkWell(
+                  key: const ValueKey('drawer-task-board'),
+                  borderRadius: context.appRadiusTokens.mdRadius,
+                  onTap: () async {
                     await widget.open();
                     if (mounted) await refresh();
                   },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 9),
+                    child: SizedBox(
+                      height: 44,
+                      child: Row(
+                        spacing: 8,
+                        children: [
+                          Icon(
+                            Icons.view_agenda_outlined,
+                            color: a > 0 ? t.primary : t.textSecondary,
+                            size: 16,
+                          ),
+                          Expanded(
+                            child: Text(
+                              context.tr('任务看板'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: t.textPrimary,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (a + r > 0)
+                            Flexible(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Row(
+                                  spacing: 4,
+                                  children: [
+                                    if (a > 0)
+                                      tag(
+                                        warningBg,
+                                        readable(
+                                          t.warningText,
+                                          t.textPrimary,
+                                          warningBg,
+                                        ),
+                                        '$a ${context.tr('待关注')}',
+                                      ),
+                                    if (r > 0)
+                                      tag(
+                                        runningBg,
+                                        readable(
+                                          t.primary,
+                                          t.textPrimary,
+                                          runningBg,
+                                        ),
+                                        '$r ${context.tr('进行中')}',
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 16,
+                            color: t.textMuted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              if (widget.groups.length >= 2) ...[
-                const SizedBox(width: 8),
-                roundKey(
-                  context.tr('搜索协作群'),
-                  Icons.search_rounded,
-                  searching ? colors.selected : colors.track,
-                  searching ? colors.selectedInk : colors.idleInk,
-                  toggle,
-                  size: 44,
+              if (widget.groups.length >= 2)
+                AppIconAction(
+                  tooltip: context.tr('搜索协作群'),
+                  icon: Icons.search_rounded,
+                  active: searching,
+                  onPressed: toggle,
                 ),
-              ],
             ],
           ),
+        ),
+        Divider(
+          height: .5,
+          thickness: .5,
+          indent: 14,
+          endIndent: 14,
+          color: t.border.withValues(alpha: t.night ? .35 : .55),
         ),
         searchSlot(
           !searching
@@ -312,20 +325,17 @@ class _GroupDirectoryState extends State<GroupDirectory> {
                                 alignment: Alignment.center,
                                 children: [
                                   Container(
-                                    height: 38,
-                                    decoration:
-                                        AppElevationTokens.decoration(
-                                          t,
-                                          AppElevationLevel.well,
-                                          radius: BorderRadius.circular(999),
-                                        ).copyWith(
-                                          border: Focus.of(ctx).hasFocus
-                                              ? Border.all(
-                                                  color: t.primary,
-                                                  width: 1.5,
-                                                )
-                                              : null,
-                                        ),
+                                    height: 36,
+                                    decoration: BoxDecoration(
+                                      color: t.surfaceWell,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Focus.of(ctx).hasFocus
+                                          ? Border.all(
+                                              color: t.primary,
+                                              width: 1.5,
+                                            )
+                                          : null,
+                                    ),
                                   ),
                                   Row(
                                     children: [

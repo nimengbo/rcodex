@@ -62,7 +62,7 @@ export function useOfficeGroupsData(opts: {
     [groups, activeGroupId]
   )
   const activeGroupIdRef = React.useRef("")
-  activeGroupIdRef.current = activeGroup?.id ?? ""
+  React.useLayoutEffect(() => { activeGroupIdRef.current = activeGroup?.id ?? "" })
 
   React.useEffect(() => {
     onPreviewOpenChange?.(previewExpanded)

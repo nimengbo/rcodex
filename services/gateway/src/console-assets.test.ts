@@ -6945,13 +6945,15 @@ test("Console 深色对齐手机App且手动与系统色板一致", () => {
     .map((match) => [match[1], `#${match[2]!.toLowerCase()}`]));
   for (const [cssToken, appToken] of Object.entries({
     "--bg": "pageBackground", "--console-chrome": "pageBackground",
-    "--console-rail": "surface", "--console-content": "pageBackground",
-    "--card": "surfaceRaised", "--input": "surface", "--surface-subtle": "surfaceSoft",
+    "--console-content": "pageBackground", "--canvas": "pageBackgroundAlt",
     "--surface-active": "neutralSoft", "--text": "textPrimary", "--text-secondary": "textSecondary",
     "--text-muted": "textMuted", "--border": "border", "--primary": "primary",
     "--cyan": "accent", "--amber": "warning", "--red": "danger", "--green": "success",
     "--event-git": "commandGit", "--event-shell": "commandShell", "--event-file": "commandDiff",
   })) assert.equal(dark[cssToken], app[appToken], cssToken);
+  // Console 面板有独立的深色色阶，手动与系统模式仍须逐项相同。
+  for (const token of ["--console-rail", "--card", "--input"]) assert.equal(dark[token], "#111827", token);
+  assert.equal(dark["--surface-subtle"], "#172033");
   assert.notEqual(dark["--console-content"], dark["--console-rail"]);
 
   // 主、次文字在最亮的深色表面上也需要保持普通正文可读性。

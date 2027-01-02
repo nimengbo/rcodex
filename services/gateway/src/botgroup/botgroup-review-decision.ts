@@ -122,7 +122,7 @@ export function parseClick(body:Record<string,unknown>):Click|undefined {
   const {optionId,reviewRevision,clientRequestId,replyToAskId,replyToAskSeq}=body;
   checkReview([optionId,clientRequestId,replyToAskId].every(v=>typeof v==="string" && v.trim() && v.length<=128) &&
     Number.isSafeInteger(replyToAskSeq) && Number.isSafeInteger(reviewRevision) && typeof body.content==="string" &&
-    Object.keys(body).every(k=>["optionId","replyToAskId","replyToAskSeq","content","reviewRevision","clientRequestId"].includes(k)),"invalid_click_payload",400);
+    Object.keys(body).every(k=>["optionId","replyToAskId","replyToAskSeq","content","reviewRevision","clientRequestId","clientMessageId"].includes(k)),"invalid_click_payload",400);
   return {optionId,reviewRevision,clientRequestId} as Click;
 }
 export interface ReviewDecision extends Click {

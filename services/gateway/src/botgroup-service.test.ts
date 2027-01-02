@@ -1532,7 +1532,7 @@ test("群回合仅产出 commentary 且以 failed/cancelled 终态结束时按�
     const last = timeline.messages.at(-1);
     assert.equal(last?.senderType, "system");
     assert.equal(last?.kind, "stage_event");
-    assert.match(last?.content ?? "", /回复失败：/);
+    assert.match(last?.content ?? "", terminalStatus === "failed" ? /执行失败（status=failed）/ : /本轮执行被中断且未产出回复/);
     assert.doesNotMatch(last?.content ?? "", /先查看配置文件/);
   }
 });
@@ -1786,6 +1786,8 @@ test("待拍板解除时已无活跃成员立即补发 1 次 failed，且删群/
   assert.equal(service["deferredFailedPush"].has(id), false);
   assert.equal(service["lastPush"].has(id), false);
 
+  // 模拟时钟触发的看板同步仍在异步写盘，等同群写队列完成再验证通知清理。
+  await service["taskBoardStore"].syncGroupNow(id);
   // 删群后不残留待补发状态与定时器。
   service["broadcastAskUpdated"](id, [{ messageId: "ask-2", seq: 2, askUserStatus: "pending" }], []);
   service["onPushStatus"]?.(id, "failed");
@@ -2443,7 +2445,7 @@ test("enforced 重启只提醒一次、在途接口只读鉴权、重启回执�
   const snapshot = await ledger.read();
   assert.ok(snapshot.tasks[task.identity.taskId]?.recoveryNotifiedAt);
   const response = await query(true,"/api");
-  assert.deepEqual(response?.body,{ok:true,groupId:g.id,taskIsolationMode:"enforced",tasks:[{
+  assert.deepEqual(response?.body,{ok:true,groupId:g.id,taskIsolationMode:"enforced",totalCount:1,tasks:[{
     taskId:task.identity.taskId,rootSeq:root.seq,origin:"human",status:"interrupted_by_restart",completedBranches:2,unfinishedBranches:0,waitingSynthesis:true,
     revision:snapshot.tasks[task.identity.taskId]!.revision,canManualSettle:true,
   }]});

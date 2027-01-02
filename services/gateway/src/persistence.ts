@@ -34,9 +34,11 @@ import type {
   EventHistoryRetentionExecutionResult,
   EventHistoryRetentionPolicy,
 } from "./event-history-retention.js";
-import type { UsageLedgerSnapshot } from "./usage-ledger.js";
+import { UsageLedgerSqlite } from "./usage-ledger-sqlite.js";
 import { CoalescedJsonWriter } from "./coalesced-json-writer.js";
-import { ThrottledSnapshotWriter } from "./throttled-snapshot-writer.js";
+import { DeferredSqliteWrite } from "./sqlite-json-migration.js";
+import { SessionsSqlite } from "./sessions-sqlite.js";
+import { SchedulesSqlite } from "./schedules-sqlite.js";
 import {
   normalizeInstalledChannelPluginStates,
   type InstalledChannelPluginState,
@@ -216,7 +218,6 @@ export class GatewayPersistence {
     return this.batch.read(file, fallback, readJsonFile);
   }
 
-  private readonly sessionsFilePath: string;
   private readonly eventsDirectoryPath: string;
   private readonly approvalsDirectoryPath: string;
   private readonly inputRequestsDirectoryPath: string;
@@ -225,13 +226,9 @@ export class GatewayPersistence {
   private readonly claudeCodeConfigFilePath: string;
   private readonly codexProviderConfigFilePath: string;
   private readonly codexImportSyncCursorFilePath: string;
-  private readonly usageLedgerFilePath: string;
   private readonly usageHistorySupplementFilePath: string;
-  private readonly sessionTokenUsageFilePath: string;
   private readonly schedulesFilePath: string;
   private readonly scheduleDraftsFilePath: string;
-  private readonly scheduleRunsFilePath: string;
-  private readonly notificationOutboxFilePath: string;
   private readonly notificationChannelsFilePath: string;
   private readonly channelPluginStatesFilePath: string;
   private readonly feishuConversationMappingsFilePath: string;
@@ -243,7 +240,12 @@ export class GatewayPersistence {
   private readonly sessionHistoryMigrator: SessionHistoryMigrator;
   private readonly eventHistoryRetentionDryRun: boolean;
   private readonly eventHistoryRetentionScanIntervalMs: number;
-  private readonly sessionsWriter: ThrottledSnapshotWriter<RemoteSession[]>;
+  private readonly sessionsWriter: DeferredSqliteWrite<RemoteSession[]>;
+  private sessionsDb?: SessionsSqlite;
+  private schedulesDb?: SchedulesSqlite;
+  private closing?: Promise<void>;
+  private sessionRows() { return (this.sessionsDb ??= new SessionsSqlite(this.dataDirectoryPath)).rows; }
+  private scheduleRows() { return this.schedulesDb ??= new SchedulesSqlite(this.dataDirectoryPath); }
   private sessionsArchiveInFlight?: Promise<{
     archivedCount: number;
     compactedCount: number;
@@ -251,8 +253,7 @@ export class GatewayPersistence {
     archiveFiles: string[];
   }>;
   // 用量快照在每条 token 事件上都会变化，节流后异步写盘，避免同步全量重写阻塞主线程。
-  private readonly usageLedgerWriter: ThrottledSnapshotWriter<UsageLedgerSnapshot>;
-  private readonly sessionTokenUsageWriter: ThrottledSnapshotWriter<SessionTokenUsageStoreSnapshot>;
+  private ledger?: UsageLedgerSqlite;
   private lastEventHistoryRetentionScanAtMs = 0;
   private eventHistoryRetentionInFlight?: Promise<EventHistoryRetentionExecutionResult>;
 
@@ -266,7 +267,6 @@ export class GatewayPersistence {
       };
     } = {},
   ) {
-    this.sessionsFilePath = path.join(this.dataDirectoryPath, "sessions.json");
     this.eventsDirectoryPath = path.join(this.dataDirectoryPath, "events");
     this.approvalsDirectoryPath = path.join(
       this.dataDirectoryPath,
@@ -296,17 +296,9 @@ export class GatewayPersistence {
       this.dataDirectoryPath,
       "codex-import-sync-cursors.json",
     );
-    this.usageLedgerFilePath = path.join(
-      this.dataDirectoryPath,
-      "usage-ledger.json",
-    );
     this.usageHistorySupplementFilePath = path.join(
       this.dataDirectoryPath,
       "usage-history-supplement.json",
-    );
-    this.sessionTokenUsageFilePath = path.join(
-      this.dataDirectoryPath,
-      "session-token-usage.json",
     );
     this.schedulesFilePath = path.join(
       this.dataDirectoryPath,
@@ -315,14 +307,6 @@ export class GatewayPersistence {
     this.scheduleDraftsFilePath = path.join(
       this.dataDirectoryPath,
       "schedule-drafts.json",
-    );
-    this.scheduleRunsFilePath = path.join(
-      this.dataDirectoryPath,
-      "schedule-runs.json",
-    );
-    this.notificationOutboxFilePath = path.join(
-      this.dataDirectoryPath,
-      "notification-outbox.json",
     );
     this.notificationChannelsFilePath = path.join(
       this.dataDirectoryPath,
@@ -363,28 +347,10 @@ export class GatewayPersistence {
       this.dataDirectoryPath,
       this.segmentedEventHistory,
     );
-    this.sessionsWriter = new ThrottledSnapshotWriter<RemoteSession[]>({
-      filePath: this.sessionsFilePath,
-      intervalMs: Math.max(
-        0,
-        Math.floor(options.sessionsWriteIntervalMs ?? SESSIONS_WRITE_INTERVAL_MS),
-      ),
-      serialize: (sessions) => JSON.stringify(sessions),
-      label: "sessions",
-    });
-
-    this.usageLedgerWriter = new ThrottledSnapshotWriter<UsageLedgerSnapshot>({
-      filePath: this.usageLedgerFilePath,
-      intervalMs: USAGE_SNAPSHOT_WRITE_INTERVAL_MS,
-      serialize: value => JSON.stringify(value),
-      label: "usage-ledger",
-    });
-    this.sessionTokenUsageWriter = new ThrottledSnapshotWriter<SessionTokenUsageStoreSnapshot>({
-      filePath: this.sessionTokenUsageFilePath,
-      intervalMs: USAGE_SNAPSHOT_WRITE_INTERVAL_MS,
-      serialize: value => JSON.stringify(value),
-      label: "session-token-usage",
-    });
+    this.sessionsWriter = new DeferredSqliteWrite(
+      Math.max(0, Math.floor(options.sessionsWriteIntervalMs ?? SESSIONS_WRITE_INTERVAL_MS)),
+      rows => this.sessionRows().save(rows),
+    );
 
     ensureDirectory(this.dataDirectoryPath);
     ensureDirectory(this.eventsDirectoryPath);
@@ -393,15 +359,15 @@ export class GatewayPersistence {
   }
 
   loadSessions(): RemoteSession[] {
-    return this.read<RemoteSession[]>(this.sessionsFilePath, []);
+    return this.sessionRows().load();
   }
 
   saveSessions(sessions: RemoteSession[]): void {
     this.sessionsWriter.markDirty(() => sessions);
   }
 
-  flushSessions(): Promise<void> {
-    return this.sessionsWriter.flush();
+  async flushSessions(): Promise<void> {
+    this.sessionsWriter.flush();
   }
 
   /**
@@ -450,7 +416,7 @@ export class GatewayPersistence {
       compactor: (session: RemoteSession) => RemoteSession | undefined,
     ) => number | void;
   }): Promise<{ archivedCount: number; compactedCount: number; remainingCount: number; archiveFiles: string[] }> {
-    await this.sessionsWriter.flush();
+    await this.flushSessions();
     // 以下命令从读取实时快照到 markDirty 回写之间不得插入 await，确保零竞态窗口。
     const sessions = input.getCurrentSessions ? input.getCurrentSessions() : this.loadSessions();
     const nowMs = input.nowMs ?? Date.now();
@@ -542,7 +508,7 @@ export class GatewayPersistence {
     }
 
     this.sessionsWriter.markDirty(() => latestRemaining);
-    await this.sessionsWriter.flush();
+    await this.flushSessions();
     return { archivedCount, compactedCount, remainingCount: latestRemaining.length, archiveFiles };
   }
 
@@ -1245,20 +1211,27 @@ export class GatewayPersistence {
     writeSecureJsonFile(this.providersFilePath, configs);
   }
 
-  loadUsageLedger(): UsageLedgerSnapshot | undefined {
-    return this.read<UsageLedgerSnapshot | undefined>(
-      this.usageLedgerFilePath,
-      undefined,
-    );
+  openUsageLedger() {
+    return this.ledger ??= new UsageLedgerSqlite(this.dataDirectoryPath, USAGE_SNAPSHOT_WRITE_INTERVAL_MS);
   }
 
-  saveUsageLedger(snapshot: UsageLedgerSnapshot): void {
-    this.usageLedgerWriter.markDirty(() => snapshot);
+  closeUsageLedger() {
+    this.ledger?.close();
   }
 
-  /** 高频路径使用：只记录取快照的 getter，节流后异步写盘。 */
-  scheduleUsageLedgerSave(getSnapshot: () => UsageLedgerSnapshot): void {
-    this.usageLedgerWriter.markDirty(getSnapshot);
+  close(): Promise<void> {
+    return this.closing ??= this.finishWrites();
+  }
+
+  private async finishWrites() {
+    const errors: unknown[] = [];
+    try { await this.flushPendingWrites(); } catch (error) { errors.push(error); }
+    // 最后一轮同步刷盘与关闭之间不再让出事件循环。单库失败不能阻止其他库落盘。
+    for (const run of [() => this.sessionsWriter.flush(), () => this.closeUsageLedger(),
+      () => this.sessionsDb?.close(), () => this.schedulesDb?.close()]) {
+      try { run(); } catch (error) { errors.push(error); }
+    }
+    if (errors.length) throw new AggregateError(errors, "Gateway 持久化关闭失败");
   }
 
   loadUsageHistorySupplement(): UsageHistorySupplementSnapshot | undefined {
@@ -1289,26 +1262,23 @@ export class GatewayPersistence {
   }
 
   loadSessionTokenUsage(): SessionTokenUsageStoreSnapshot | undefined {
-    return this.read<SessionTokenUsageStoreSnapshot | undefined>(
-      this.sessionTokenUsageFilePath,
-      undefined,
-    );
+    return this.openUsageLedger().tokens().load();
   }
 
   saveSessionTokenUsage(snapshot: SessionTokenUsageStoreSnapshot): void {
-    this.sessionTokenUsageWriter.markDirty(() => snapshot);
+    this.openUsageLedger().tokens().schedule(() => snapshot);
   }
 
   /** 高频路径使用：只记录取快照的 getter，节流后异步写盘。 */
   scheduleSessionTokenUsageSave(getSnapshot: () => SessionTokenUsageStoreSnapshot): void {
-    this.sessionTokenUsageWriter.markDirty(getSnapshot);
+    this.openUsageLedger().tokens().schedule(getSnapshot);
   }
 
   /** 关停前写出节流窗口内尚未落盘的用量快照。 */
   flushUsageSnapshots(): Promise<void> {
     return Promise.all([
-      this.usageLedgerWriter.flush(),
-      this.sessionTokenUsageWriter.flush(),
+      Promise.resolve().then(() => this.ledger?.flush()),
+      Promise.resolve().then(() => this.ledger?.tokens().flush()),
     ]).then(() => undefined);
   }
 
@@ -1329,22 +1299,19 @@ export class GatewayPersistence {
   }
 
   loadScheduleRuns(): ScheduleRun[] {
-    return this.read<ScheduleRun[]>(this.scheduleRunsFilePath, []);
+    return this.scheduleRows().runs.load();
   }
 
   saveScheduleRuns(runs: ScheduleRun[]): void {
-    this.batch.put(this.scheduleRunsFilePath, keepRecent(runs, ["succeeded", "failed", "cancelled", "skipped_busy"]));
+    this.scheduleRows().runs.save(keepRecent(runs, ["succeeded", "failed", "cancelled", "skipped_busy"]));
   }
 
   loadNotificationOutbox(): NotificationOutboxEntry[] {
-    return this.read<NotificationOutboxEntry[]>(
-      this.notificationOutboxFilePath,
-      [],
-    );
+    return this.scheduleRows().outbox.load();
   }
 
   saveNotificationOutbox(entries: NotificationOutboxEntry[]): void {
-    this.batch.put(this.notificationOutboxFilePath, keepRecent(entries, ["delivered", "abandoned"]));
+    this.scheduleRows().outbox.save(keepRecent(entries, ["delivered", "abandoned"]));
   }
 
   loadNotificationChannels(): NotificationChannel[] {

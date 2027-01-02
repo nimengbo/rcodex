@@ -1,7 +1,9 @@
+import { GroupSendDedupe, replayMessage, type GroupSendInput, type SendAttempt, type SendResult, type SentMessage } from "./botgroup-send-dedupe.js";
+import { ensureImageWorkspaceIgnore } from "../image-workspace-ignore.js";
 import type { DemandQuery } from "./botgroup-demand-anchors.js";
 import {buildMemoryQueryHint, needsDecisionContextForMemoryQuery} from "./botgroup-memory-query.js";
 export {buildMemoryQueryHint, needsDecisionContextForMemoryQuery};
-import {canStartApprovedWork, projectReviewMessages, restoreReviewQueue, policyStamp, submitReview, verifyTarget, type Click} from "./botgroup-review-decision.js";
+import {canStartApprovedWork, projectReviewMessages, restoreReviewQueue, policyStamp, submitReview, verifyTarget} from "./botgroup-review-decision.js";
 import { qualityCheckContext, stageQualityCheck } from "./botgroup-quality-check.js";
 import {retainOwnerReply, stageWork, reviewContext, checkReview, currentWork} from "./botgroup-work-review.js";
 import { reserveReceipt, recordSession, closeReceipts } from "./botgroup-handoff-receipt.js";
@@ -31,7 +33,7 @@ import {
 import {
   BotGroupTaskLedger,
   canContinue,
-  summarizeTask,
+  summarizeTask, unfinishedWaveBots,
   addWave,
   beginDelivery,
   cancelRecord,
@@ -171,7 +173,7 @@ import {
 } from "./botgroup-scheduling-coalesce.js";
 import { detectStandaloneUpstreamErrorText } from "../session/session-upstream-error.js";
 import {
-  detectSessionTurnLimitExceeded,
+  countAgyImages, shouldRotateAgy, detectSessionTurnLimitExceeded,
   evaluateSessionTurnLimitRecovery,
   extractRawFailureDetail,
   formatBotGroupUserFacingFailure,
@@ -481,6 +483,7 @@ interface ActiveTurnTaskScope {
 }
 
 interface RunBotTurnInput {
+  imageTask?: string;
   synthesisProgressLabel?: string;
   actionContext?: BotGroupActionContext;
   actionToolsEnabled?: boolean;
@@ -759,6 +762,7 @@ export class BotGroupService {
   private readonly pauseExtensionCountByGroup = new Map<string, number>();
   /** 按 `${groupId}:${botId}` 独立维护成员级取消信号，支持单成员强制打断而不影响同群其他在途成员。 */
   private readonly memberAbortControllers = new Map<string, AbortController>();
+  private readonly messageDedupe = new GroupSendDedupe();
   private readonly humanRoutes = new Map<string,Promise<unknown>>();
   private readonly sendGroupQueues = new Map<string, Promise<unknown>>();
   private readonly arbiter = new BotGroupActionArbiter();
@@ -823,7 +827,7 @@ export class BotGroupService {
     const recoveryKey = interrupted.map(t => t.rootSeq + ":" + tasks[t.taskId]!.revision).join(",");
     const recent = await this.store.queryMessages(id, {limit: 20});
     if (!recent.messages.some(m => m.senderType === "system" && m.meta?.recoveryKey === recoveryKey)) {
-      const stages = interrupted.map(t => "#" + t.rootSeq + (t.waitingSynthesis ? " 分支已齐待汇总" : " 执行中断"));
+      const stages = interrupted.map(t => "#" + t.rootSeq + (t.unfinishedBotIds.length ? " 未完成成员 " + t.unfinishedBotIds.join("、") : t.waitingSynthesis ? " 分支已齐待汇总" : " 执行中断"));
       const recoveryMsg = await this.appendAndBroadcastMessage(id, {
         senderType: "system", senderName: "群聊调度", kind: "stage_event",
         content: "重启后有未完成任务：" + stages.join("、") + "。请核对后回复“继续推进 #任务编号”，系统不会自动重跑。",
@@ -1553,11 +1557,11 @@ export class BotGroupService {
     this.memberAbortControllers.clear();
   }
 
-  dispose(): void {
+  dispose(): Promise<void> {
     this.deliveryCoordinator.dispose();
     this.todos.scheduler.dispose();
     this.unsubscribeSessionEvents();
-    this.taskBoardStore.dispose();
+    const pendingBoardWrites = this.taskBoardStore.dispose();
     this.interrupts.dispose();
     this.beginShutdown();
     for (const timer of this.liveThrottleTimers.values()) {
@@ -1568,6 +1572,7 @@ export class BotGroupService {
     this.deferredFailedPush.clear();
     this.pendingPushAsks.clear();
     this.liveStreamStore.dispose();
+    return pendingBoardWrites;
   }
 
   /** 判断当前底层 gateway_restart 中断是否精确属于尚未过期的计划内自重启任务。 */
@@ -4051,122 +4056,17 @@ export class BotGroupService {
   }
 
   /** 发送群聊消息并触发三层路由回复（显式 @ -> 轻量路由 -> Lead 兜底）。支持 replyToAskSeq/replyToAskId 定向拍板与重复点击幂等短路。 */
-  async sendGroupMessage(
-    groupId: string,
-    input: {
-      content: string;
-      clientMessageId?: unknown;
-      mentions?: string[];
-      senderName?: string;
-      attachments?: unknown;
-      interrupt?: boolean;
-      forceInterrupt?: boolean;
-      deliveryMode?: "auto" | "queue";
-      sourceMeta?: BotGroupDispatchedFromMeta;
-      replyToAskSeq?: undefined;
-      replyToAskId?: undefined;
-      replyToSeq?: number;
-      quote?: unknown;
-    },
-  ): Promise<{
-    userMessage: BotGroupMessage;
-    routedBotIds: string[];
-    routeReason: string;
-    steeredBotIds: string[];
-    pendingAsk: boolean;
-    pendingAskCount: number;
-    pendingAskQuestion?: string;
-    pendingAsks: BotGroupPendingAskItem[];
-  }>;
-  async sendGroupMessage(
-    groupId: string,
-    input: {
-      content: string;
-      clientMessageId?: unknown;
-      mentions?: string[];
-      senderName?: string;
-      attachments?: unknown;
-      interrupt?: boolean;
-      forceInterrupt?: boolean;
-      deliveryMode?: "auto" | "queue";
-      sourceMeta?: BotGroupDispatchedFromMeta;
-      replyToAskSeq?: number;
-      replyToAskId?: string;
-      click?:Click;
-      replyToSeq?: number;
-      quote?: unknown;
-    },
-  ): Promise<
-    | {
-        userMessage: BotGroupMessage;
-        routedBotIds: string[];
-        routeReason: string;
-        steeredBotIds: string[];
-        pendingAsk: boolean;
-        pendingAskCount: number;
-        pendingAskQuestion?: string;
-        pendingAsks: BotGroupPendingAskItem[];
-      }
-    | {
-        alreadyResolved: true;
-        askStatus: BotGroupAskUserStatus;
-        resolvedBySeq?: number;
-        pendingAsk: boolean;
-        pendingAskCount: number;
-        pendingAskQuestion?: string;
-        pendingAsks: BotGroupPendingAskItem[];
-      }
-  >;
-  async sendGroupMessage(
-    groupId: string,
-    input: {
-      content: string;
-      clientMessageId?: unknown;
-      mentions?: string[];
-      senderName?: string;
-      attachments?: unknown;
-      /** 是否强制打断当前进行中的会话并开启新会话（默认 false，不打断在途成员）。 */
-      interrupt?: boolean;
-      forceInterrupt?: boolean;
-      /** 投递模式：auto（显式 @ 运行中成员时优先实时追加引导）或 queue（强制排入当前轮次之后）。 */
-      deliveryMode?: "auto" | "queue";
-      /** 跨单聊投放来源元信息（写入 userMessage.meta.dispatchedFrom，供前端溯源展示）。 */
-      sourceMeta?: BotGroupDispatchedFromMeta;
-      /** 显式定向拍板目标 ask_user 卡片 seq。 */
-      replyToAskSeq?: number;
-      /** 显式定向拍板目标 ask_user 卡片 messageId。 */
-      replyToAskId?: string;
-      click?:Click;
-      /** 引用回复目标本群消息 seq（服务端权威反查，禁止跨群伪造）。 */
-      replyToSeq?: number;
-      /** 兼容透传 quote 对象（仅提取 seq/messageId 定位，绝不信任客户端 excerpt）。 */
-      quote?: unknown;
-      /** 内部受控顺延参数（仅由 resumePausedGroup 透传，不得突破全局硬上限）。 */
-      overrideMaxHops?: number;
-      overrideMaxPingPongRounds?: number;
-      isPauseExtension?: boolean;
-    },
-  ): Promise<
-    | {
-        userMessage: BotGroupMessage;
-        routedBotIds: string[];
-        routeReason: string;
-        steeredBotIds: string[];
-        pendingAsk: boolean;
-        pendingAskCount: number;
-        pendingAskQuestion?: string;
-        pendingAsks: BotGroupPendingAskItem[];
-      }
-    | {
-        alreadyResolved: true;
-        askStatus: BotGroupAskUserStatus;
-        resolvedBySeq?: number;
-        pendingAsk: boolean;
-        pendingAskCount: number;
-        pendingAskQuestion?: string;
-        pendingAsks: BotGroupPendingAskItem[];
-      }
-  > {
+  async sendGroupMessage(groupId: string, input: GroupSendInput & {
+    replyToAskSeq?: undefined; replyToAskId?: undefined; click?: undefined;
+  }): Promise<SentMessage>;
+  async sendGroupMessage(groupId: string, input: GroupSendInput): Promise<SendResult>;
+  async sendGroupMessage(groupId: string, input: GroupSendInput): Promise<SendResult> {
+    if (input.clientMessageId === undefined) return this.executeGroupSend(groupId, input);
+    const senderName = (!input.click && input.senderName?.trim()) || this.resolveDefaultSenderName?.()?.trim() || "管理员";
+    return this.messageDedupe.run(groupId, senderName, input, attempt => this.executeGroupSend(groupId, input, attempt));
+  }
+
+  private async executeGroupSend(groupId: string, input: GroupSendInput, attempt?: SendAttempt): Promise<SendResult> {
     const prevRoute=this.humanRoutes.get(groupId) ?? Promise.resolve();
     const route=prevRoute.then(async()=>{
     const group = await this.store.getGroup(groupId);
@@ -4177,43 +4077,10 @@ export class BotGroupService {
       throw new BotGroupValidationError("该研发群已停用", "botgroup_disabled", 409);
     }
 
-    // 在 humanRoutes 群内串行区内查重，必须早于拍板核销、模型路由和实时追加。
-    const clientMessageId = input.clientMessageId;
-    if (clientMessageId !== undefined && (typeof clientMessageId !== "string"
-      || !/^[a-zA-Z0-9_-]{1,128}$/.test(clientMessageId))) {
-      throw new BotGroupValidationError("无效的客户端消息标识", "botgroup_invalid_client_message_id", 400);
-    }
-    const clientMessageDigest = clientMessageId ? createHash("sha256").update(JSON.stringify([
-      input.content, input.mentions, input.senderName, input.attachments, input.interrupt || input.forceInterrupt || false,
-      input.deliveryMode ?? "auto", input.replyToAskSeq, input.replyToAskId, input.replyToSeq, input.quote,
-    ])).digest("hex") : undefined;
-    if (clientMessageId) {
-      const index = await this.store.getStoredMessageIndex(group.id);
-      const prior = index.recentClientMessages?.find(item => item.id === clientMessageId);
-      if (prior) {
-        const page = await this.store.queryMessages(group.id, { aroundSeq: prior.seq, limit: 1 });
-        const original = page.messages.find(m => m.seq === prior.seq && m.senderType === "user");
-        if (!original || original.meta?.clientMessageId !== clientMessageId) {
-          throw new BotGroupValidationError("原消息暂不可用", "botgroup_message_unavailable", 503);
-        }
-        const meta = original.meta;
-        if (meta.clientMessageDigest !== clientMessageDigest) {
-          throw new BotGroupValidationError("消息标识已用于其他内容", "botgroup_client_message_conflict", 409);
-        }
-        const pendingAsks = (await this.store.getMessageIndex(group.id)).pendingAsks ?? [];
-        return {
-          userMessage: original,
-          routedBotIds: meta.routedBotIds ?? [],
-          routeReason: String(meta.routeReason ?? ""),
-          steeredBotIds: Array.isArray(meta.steeredBotIds)
-            ? meta.steeredBotIds.filter((id): id is string => typeof id === "string")
-            : [],
-          pendingAsk: pendingAsks.length > 0,
-          pendingAskCount: pendingAsks.length,
-          pendingAskQuestion: pendingAsks.at(-1)?.question,
-          pendingAsks,
-        };
-      }
+    const prior = await attempt?.lookup(this.store);
+    if (prior) {
+      const message = prior.meta?.decisionId ? (await projectReviewMessages(this.ledger(group.id), [prior]))[0]! : prior;
+      return replayMessage(message, (await this.store.getMessageIndex(group.id)).pendingAsks ?? []);
     }
 
     let replyToAskSeq: number | undefined;
@@ -4348,16 +4215,19 @@ export class BotGroupService {
             checkReview(!hasSubstantiveGroupSchedulingChange(group,current),"policy_changed",409,undefined,{groupId:group.id,askSeq:ask.seq});
             const ledger=await this.admission(current);
             checkReview(ledger,"task_uncertain",409,undefined,{groupId:group.id,askSeq:ask.seq});
-            return submitReview({group:current,ledger,store:this.store,click,ask,content,
-              senderName:this.resolveDefaultSenderName?.()?.trim()||"管理员",
+            let clickedMessage: BotGroupMessage | undefined;
+            const result = await submitReview({group:current,ledger,store:this.store,click,ask,content,
+              senderName:attempt?.senderName || this.resolveDefaultSenderName?.()?.trim()||"管理员",
               enabled:new Set(availableMembers.map(m=>m.botId)),delivery:this.deliveryCoordinator,
-              append:msg=>this.appendAndBroadcastMessage(group.id,msg),
+              append:async msg => clickedMessage = await this.appendAndBroadcastMessage(group.id, attempt
+                ? { ...msg, onAppended: attempt.onAppended, meta: { ...msg.meta, ...attempt.meta } } : msg),
               settled:async(seq,reply)=>{
                 const result=await this.store.settlePendingAsk(group.id,{seq},{status:"resolved",resolvedBySeq:reply,
                   resolvedReply:content,resolvedAt:this.nowIso()});
                 this.broadcastAskUpdated(group.id,[{messageId:ask.id,seq,askUserStatus:"resolved",askResolvedBySeq:reply}],result.pendingAsks,seq);
                 this.taskBoardStore.scheduleGroupSync(group.id);
               }});
+            return attempt && clickedMessage ? { ...result, userMessage: clickedMessage } : result;
           });
         }
         if (inspected.ask.meta?.review) {
@@ -4615,6 +4485,11 @@ export class BotGroupService {
       const resumingInterruptedTask = Boolean(
         continued && (continued.status === "interrupted_by_restart" || continued.status === "needs_attention"),
       );
+      // 只在用户明确续跑且缺失成员均可用时补派，保留原任务锚点。
+      const missing = continued?.status === "interrupted_by_restart" && isPureContinueCommand
+        ? unfinishedWaveBots(continued) : [];
+      const resumeMissing = missing.length > 0 && missing.every(id => availableMembers.some(m => m.botId === id));
+      if (resumeMissing) decision.targetBotIds = missing;
       if (resumingInterruptedTask) {
         this.interruptedChatGroups.delete(group.id);
         for (const [sid, binding] of [...this.activeBindingsBySessionId.entries()]) {
@@ -4626,8 +4501,8 @@ export class BotGroupService {
         }
       }
 
-      const senderName =
-        input.senderName?.trim()
+      const senderName = attempt?.senderName
+        || input.senderName?.trim()
         || this.resolveDefaultSenderName?.()?.trim()
         || "管理员";
       const steerPromptText = `[群内 ${senderName} 中途追加要求]\n${prependQuoteContextToPrompt(content || "请查看本条消息附带的附件并一并处理。", resolvedQuote)}`;
@@ -4725,7 +4600,7 @@ export class BotGroupService {
       }
 
       const userMeta: Record<string, unknown> = {
-        ...(clientMessageId ? { clientMessageId, clientMessageDigest, routedBotIds: decision.targetBotIds } : {}),
+        ...(attempt ? { ...attempt.meta, routedBotIds: decision.targetBotIds } : {}),
         routeReason: decision.reason, targetSource: decision.targetSource, routingTrace: decision.routingTrace,
         ...(decision.claims.length > 0 ? { claims: decision.claims } : {}),
         ...(decision.deliveryIntents && Object.keys(decision.deliveryIntents).length > 0
@@ -4768,6 +4643,7 @@ export class BotGroupService {
         content,
         ...(attachments.length > 0 ? { attachments } : {}),
         meta: userMeta,
+        onAppended: attempt?.onAppended,
       });
 
       // userMessage 已携带 resolvedAskSeqs 落盘并广播，必须先原子核销待拍板卡片与消息索引，
@@ -4974,7 +4850,7 @@ export class BotGroupService {
             matchedAskContext.options?.length ? `（选项：${matchedAskContext.options.join(" / ")}）` : ""
           }的管理员拍板]\n`
         : "";
-      const deliveryContent = `${askContextPrefix}${prependQuoteContextToPrompt(appendGroupAttachmentsToPrompt(content, attachments), resolvedQuote)}`;
+      const deliveryContent = `${resumeMissing ? "请接续原任务中自己未完成的分支，完成后报告结果。\n" : ""}${askContextPrefix}${prependQuoteContextToPrompt(appendGroupAttachmentsToPrompt(content, attachments), resolvedQuote)}`;
       const splitTaskByBotId = decision.taskByBotId
         ? new Map<string, string>(
             Object.entries(decision.taskByBotId).map(([botId, subTask]) => [
@@ -5511,6 +5387,7 @@ export class BotGroupService {
         effectiveWorkspace = deliverablesDir;
       }
 
+      if (resolved.bot.provider === "antigravity") ensureImageWorkspaceIgnore(effectiveWorkspace);
       const projectInfo = boundWorkspace && this.memoryBridge
         ? await resolveCanonicalProjectId(effectiveWorkspace).catch(() => undefined)
         : undefined;
@@ -5692,6 +5569,7 @@ export class BotGroupService {
       const memberProviderType = resolved.bot.providerConfigId
         ? this.providers?.get?.(resolved.bot.providerConfigId)?.type
         : undefined;
+      const rotateForImages = shouldRotateAgy(resolved.bot.provider, prevBinding?.agyImageUsage);
       const memberSessionMaxTurns = resolveMemberSessionMaxTurns({
         provider: resolved.bot.provider,
         providerType: memberProviderType,
@@ -5706,6 +5584,7 @@ export class BotGroupService {
         && prevBinding.provider === resolved.bot.provider
         && (prevBinding.providerConfigId ?? undefined) === (resolved.bot.providerConfigId ?? undefined)
         && (prevBinding.workspacePath ?? undefined) === effectiveWorkspace
+        && !rotateForImages
         && prevBinding.turnCount < memberSessionMaxTurns
         && existingNative
         && existingNative.provider === resolved.bot.provider
@@ -5751,6 +5630,9 @@ export class BotGroupService {
         } else if (prevBinding.bootstrapHash !== bootstrapHash) {
           plannedRebuildReason = "bootstrap_changed";
           plannedRebuildDetail = "人设、群配置或模型参数变更";
+        } else if (rotateForImages) {
+          plannedRebuildReason = "max_turns";
+          plannedRebuildDetail = "图片上下文已达上限，开启轻量新会话";
         } else if (prevBinding.turnCount >= memberSessionMaxTurns) {
           plannedRebuildReason = "max_turns";
           plannedRebuildDetail = `已达连续 ${memberSessionMaxTurns} 轮上限，开启轻量新会话`;
@@ -6084,6 +5966,7 @@ export class BotGroupService {
       let turn: Awaited<ReturnType<BotGroupService["runBotTurn"]>>;
       try {
         const invoke = (attempt:number) => this.runBotTurn({
+          imageTask: recentWorkTaskSummary,
           synthesisProgressLabel: segmented || attempt ? synthesisProgress : undefined,
           deferLiveCleanup: true,
           onActivityKey: (key: string) => {
@@ -6248,6 +6131,7 @@ export class BotGroupService {
             : prevBinding?.lastInjectedRepoMapCommit)
         : (acceptedRecalled?.trace?.repoMapIncluded ? acceptedRecalled.trace.repoMapCommit : undefined);
 
+      let imageUsage = prevBinding?.agyImageUsage;
       const persistTurnSession = async (
         targetTurn: typeof turn,
         turnCount: number,
@@ -6293,6 +6177,11 @@ export class BotGroupService {
 
         // 仅将 lastSeenSeq 推进到本轮开始前已读到的序号，防止并发期间其他队友刚发的消息在下一轮被跳过。
         if (scope && (isTurnCancelled() || targetTurn.cancelled)) return;
+        if (!targetTurn.reusedSession || expectedSession !== targetTurn.sessionId) imageUsage = undefined;
+        if (resolved.bot.provider === "antigravity") {
+          const images = targetTurn.imageCount ?? 0;
+          if (images) imageUsage = { images: (imageUsage?.images ?? 0) + images, turns: (imageUsage?.turns ?? 0) + 1 };
+        }
         const bindingVersion=this.nowIso();
         await this.store.saveMemberSession(group.id, {
           botId: resolved.bot.id,
@@ -6307,6 +6196,7 @@ export class BotGroupService {
           ...(retainedSteeredSeqs.length > 0 ? { steeredSeqs: retainedSteeredSeqs } : {}),
           ...(nextRepoMapCommit ? { lastInjectedRepoMapCommit: nextRepoMapCommit } : {}),
           turnCount,
+          ...(imageUsage ? { agyImageUsage: imageUsage } : {}),
           ...(bindingRebuildReason ? { rebuildReason: bindingRebuildReason } : {}),
           ...(bindingRebuildDetail ? { rebuildDetail: bindingRebuildDetail } : {}),
           ...(nextHandoverCapsule ? { handoverCapsule: nextHandoverCapsule } : {}),
@@ -8389,6 +8279,7 @@ export class BotGroupService {
     terminalStatus?: string;
     failureReason?: string;
     turnLimitRecovered?: boolean;
+    imageCount?: number;
     toolCallCount?: number;
     plan?: PlanSnapshot;
   }> {
@@ -8500,7 +8391,7 @@ export class BotGroupService {
           try {
             const { actionContext, buildFallbackPrompt } = input;
             const execute = (turnId?: string) => {
-              const reminder = actionContext ? buildActionReminder(actionContext, turnId) + (actionContext.reviewReminder ?? "") : "";
+              const reminder = actionContext ? buildActionReminder({ ...actionContext, isParallelBranch: !!actionContext.wave && !actionContext.wave.isExplicitSynthesisTurn && actionContext.wave.participantBotIds.length > 1 }, turnId) + (actionContext.reviewReminder ?? "") : "";
               if (!reminder) return this.executeBotTurn(input, activityKey);
               return this.executeBotTurn({
                 ...input, prompt: input.prompt + reminder,
@@ -9329,6 +9220,7 @@ export class BotGroupService {
           terminalStatus,
           ...(failureReason ? { failureReason } : {}),
           ...(turnLimitRecovered && terminalStatus === "completed" ? { turnLimitRecovered: true } : {}),
+          ...(resolved.bot.provider === "antigravity" ? { imageCount: countAgyImages(turnEvents, input.imageTask ?? "", text) } : {}),
           toolCallCount: bindingSnapshot?.toolCallCount ?? 0,
           ...(finalizedPlan ? { plan: finalizedPlan } : {}),
         };

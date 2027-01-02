@@ -169,7 +169,7 @@ test("跨群与跨会话引用到对话隔离草稿，不污染原草稿且保�
   const sessionsSrc = fs.readFileSync(path.join(SRC_ROOT, "views/sessions-view.tsx"), "utf8")
 
   // 确认跨目标切换分支均不调用 setDraft，而是先写入目标草稿 Map 再触发切换
-  const bgMatch = botgroupsSrc.match(/usePendingChatQuote\(\["botgroup"\][\s\S]*?\n  \}\)/)
+  const bgMatch = botgroupsSrc.match(/usePendingChatQuote\(\["botgroup"\][\s\S]*?\n {2}\}\)/)
   assert.ok(bgMatch, "未找到 botgroups-view.tsx usePendingChatQuote")
   assert.match(
     bgMatch[0],
@@ -178,7 +178,7 @@ test("跨群与跨会话引用到对话隔离草稿，不污染原草稿且保�
   const bgElseBranch = bgMatch[0].split("} else {")[1] ?? ""
   assert.ok(!bgElseBranch.includes("setDraft("), "跨群分支禁止调用 setDraft")
 
-  const ssMatch = sessionsSrc.match(/usePendingChatQuote\(\["session", "new-session"\][\s\S]*?\n  \}\)/)
+  const ssMatch = sessionsSrc.match(/usePendingChatQuote\(\["session", "new-session"\][\s\S]*?\n {2}\}\)/)
   assert.ok(ssMatch, "未找到 sessions-view.tsx usePendingChatQuote")
   assert.match(
     ssMatch[0],

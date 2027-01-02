@@ -458,6 +458,8 @@ const botgroupsEnglish = <String, String>{
   '确认重新发送这条任务回调？': 'Resend this task callback?',
   '重放': 'Replay',
   '回调发送成功': 'Callback sent',
+  '发送结果确认中…': 'Checking delivery…',
+  '暂未确认送达，点此重试': 'Delivery unconfirmed. Tap to retry',
   '回调发送失败': 'Could not send callback',
   '已完成确认': 'Confirmed',
   '发送失败，请重试或补充说明': 'Send failed. Try again or add details.',

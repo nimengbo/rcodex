@@ -150,7 +150,7 @@ test("buildGroupChatStaticInstructions: injects role-specific rules and delivera
       enabled: true,
       members: [
         { botId: "ui-bot", role: "specialist" as const, handle: "ui", focus: "视觉规范" },
-        { botId: "dev-bot", role: "dev" as const, handle: "dev", focus: "前端落地" },
+        { botId: "dev-bot", canWriteFiles: true, capabilities: ["code.write", "git.commit_local"], role: "dev" as const, handle: "dev", focus: "前端落地" },
       ],
       orchestration: { autonomousEnabled: true },
       createdAt: "2026-12-04T00:00:00.000Z",
@@ -168,9 +168,9 @@ test("buildGroupChatStaticInstructions: injects role-specific rules and delivera
       nameByBotId: names,
       deliverablesDir: "/tmp/deliverables/studio",
     });
-    assert.match(uiPrompt, /非研发只读代码红线/);
+    assert.match(uiPrompt, /只读协作成员代码红线/);
     assert.match(uiPrompt, /\/tmp\/deliverables\/studio/);
-    assert.match(uiPrompt, /禁止非研发越位改源码/);
+    assert.match(uiPrompt, /严禁修改、创建、删除工作树内的任何生产源码/);
     assert.match(uiPrompt, /牵头派单精简与提交置顶纪律/);
     assert.match(uiPrompt, /避免并发争锁/);
     assert.match(uiPrompt, /置顶/);
@@ -191,7 +191,7 @@ test("buildGroupChatStaticInstructions: injects role-specific rules and delivera
     assert.match(devPrompt, /真实提交号/);
     assert.match(devPrompt, /严禁\*\*擅自 `git push`/);
     assert.match(devPrompt, /botgroup-action/);
-    assert.doesNotMatch(devPrompt, /非研发只读代码红线/);
+    assert.doesNotMatch(devPrompt, /只读协作成员代码红线/);
   } finally {
     await fs.rm(tempDir, { recursive: true, force: true });
   }
@@ -317,10 +317,10 @@ test("BotGroup Write Guard: reverts unauthorized non-dev source edits while pres
       assert.equal(firstGuard.reverted, true);
       assert.equal(firstGuard.hadConcurrentImplementer, false);
     } finally {
-      service.dispose();
+      await service.dispose();
     }
   } finally {
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
     await fs.rm(repoDir, { recursive: true, force: true });
   }
 });
@@ -482,10 +482,10 @@ test("BotGroupService 为研发类成员自动采集 meta.gitChanges（未提交
       const pmMsg = tl4.messages.find((m) => m.senderBotId === "pm-bot");
       assert.equal(pmMsg?.meta?.gitChanges, undefined);
     } finally {
-      service.dispose();
+      await service.dispose();
     }
   } finally {
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
     await fs.rm(repoDir, { recursive: true, force: true });
   }
 });

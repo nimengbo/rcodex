@@ -59,7 +59,7 @@ export interface OfficeGroupsComposerProps {
 /**
  * 员工群输入台（双分组 @专家/@文件 + 选区锚定提示 + 语音 + 附件）。
  */
-export function OfficeGroupsComposer(props: OfficeGroupsComposerProps) {
+export function OfficeGroupsComposer({ inputRef, mentionTriggerRef, ...props }: OfficeGroupsComposerProps) {
   const { attachments, draft, sending, activeQuote, anchorLock } = props
 
   return (
@@ -76,7 +76,7 @@ export function OfficeGroupsComposer(props: OfficeGroupsComposerProps) {
           onHoverFlatIndex={props.onHoverFlatIndex}
           onSelectExpert={props.onApplyMention}
           onSelectDeliverable={props.onSelectDeliverable}
-          triggerRef={props.mentionTriggerRef}
+          triggerRef={mentionTriggerRef}
           onClose={props.onCloseMention}
         />
       )}
@@ -116,7 +116,7 @@ export function OfficeGroupsComposer(props: OfficeGroupsComposerProps) {
         )}
 
         <BotGroupMentionComposerInput
-          ref={props.inputRef}
+          ref={inputRef}
           members={props.members}
           value={draft}
           querying={props.mentionOpen}
@@ -135,7 +135,7 @@ export function OfficeGroupsComposer(props: OfficeGroupsComposerProps) {
           <div className="flex items-center gap-0.5 @[500px]/office-composer:gap-1">
             <OfficeAttachButton onClick={attachments.openPicker} compact />
             <button
-              ref={props.mentionTriggerRef}
+              ref={mentionTriggerRef}
               type="button"
               aria-label="点名专家或引用文件"
               title="点名专家或引用文件"

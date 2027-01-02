@@ -50,18 +50,34 @@
     .trail-workspace-branch-label { display: none; }
     .trail-workspace-branch-trigger { padding-inline: 6px; }
   }
-  @container (max-width: 460px) {
-    .trail-group-header .trail-members { max-width: 42px; padding-inline: 0; }
-    .trail-group-header .trail-members > button:last-child { margin-left: 0; padding-inline: 4px; }
-  }
-  @container (max-width: 710px) {
-    .trail-members { max-width: 52%; }
-    .trail-members > button:disabled { display: none; }
-  }
 }
 
-/* 拍板卡需压过 <Card> 基础工具类（shadow-none/bg-card/py-(--card-spacing)/gap-(--card-spacing)） */
 @layer utilities {
+  /* 窄栏给交互流留足空间，成员头像收至名册后显示总数。 */
+  @container (max-width: 710px) {
+    .trail-group-header .trail-members { gap: 0; }
+    .trail-group-header .trail-workspace-branch-trigger { flex-shrink: 0; padding-inline: 4px; }
+  }
+  @container (max-width: 540px) {
+    .trail-group-header > div:first-child { gap: 4px; }
+    .trail-group-header .trail-members { padding-inline: 0; }
+    .trail-group-header .trail-members > button:not(:last-child),
+    .trail-group-header .trail-members > button > span:not(.trail-roster-total) { display: none; }
+    .trail-group-header .trail-members > button:last-child { margin-left: 0; padding-inline: 4px; }
+    .trail-group-header .trail-roster-total { display: inline-flex; }
+  }
+  @container (max-width: 350px) {
+    .trail-group-header .trail-tools { gap: 2px; }
+    .trail-group-header .trail-tools > button[aria-controls="rc-botgroup-interaction-flow-panel"] {
+      padding-inline: 6px;
+      gap: 4px;
+    }
+  }
+  @media (max-width: 360px) {
+    .trail-group-header { padding-inline: 6px; gap: 4px; }
+  }
+
+  /* 拍板卡需压过 <Card> 基础工具类（shadow-none/bg-card/py-(--card-spacing)/gap-(--card-spacing)） */
   .trail-decision {
     position: relative;
     --card-spacing: 8px;

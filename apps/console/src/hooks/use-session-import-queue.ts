@@ -74,7 +74,7 @@ export function useSessionImportQueue({
     }
   }, [stopAllImportWork])
 
-  const pumpQueue = React.useCallback(() => {
+  const pumpQueue = React.useCallback(function pumpQueue() {
     const epoch = queueEpochRef.current
     while (activeCountRef.current < IMPORT_MAX_CONCURRENCY && queueRef.current.length > 0) {
       const task = queueRef.current.shift()!

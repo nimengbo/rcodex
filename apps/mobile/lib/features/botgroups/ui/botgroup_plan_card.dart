@@ -7,6 +7,35 @@ extension on _LiveBotGroupPlanBarState {
     BotGroupLiveActivityModel focused,
   ) {
     final tokens = context.appThemeTokens;
+    final radii = context.appRadiusTokens;
+    final collapseLabel = context.tr('收起任务清单');
+    void collapse() {
+      AppHaptics.tick();
+      _update(() => _expanded = false);
+    }
+
+    Widget action(
+      String key,
+      String label,
+      IconData icon,
+      double size,
+      VoidCallback onTap,
+    ) => Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        child: InkWell(
+          key: ValueKey(key),
+          borderRadius: radii.smRadius,
+          onTap: onTap,
+          child: SizedBox.square(
+            dimension: 44,
+            child: Icon(icon, size: size, color: tokens.textSecondary),
+          ),
+        ),
+      ),
+    );
+
     final memberById = {for (final m in widget.members) m.botId: m};
     final plan = focused.plan!;
     final displayIdx = resolvePlanActiveDisplayIndex(plan);
@@ -23,11 +52,8 @@ extension on _LiveBotGroupPlanBarState {
           key: const ValueKey('botgroup-plan-expanded-card'),
           width: double.infinity,
           clipBehavior: Clip.antiAlias,
-          decoration: AppFloatingStyle.panel(tokens),
-          child: ClipRRect(
-            borderRadius: AppLayoutTokens.panelRadius,
-            child: child,
-          ),
+          decoration: AppFloatingStyle.surface(tokens, radius: radii.lgRadius),
+          child: ClipRRect(borderRadius: radii.lgRadius, child: child),
         ),
         child: Material(
           type: MaterialType.transparency,
@@ -35,152 +61,78 @@ extension on _LiveBotGroupPlanBarState {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 8, 2),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.checklist_rounded,
-                        size: 16,
-                        color: tokens.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          multiMember
-                              ? '${context.tr('任务清单')} · ${BotMemoryText.botGroupPlanActiveCount(planActivities.length)}'
-                              : BotMemoryText.planHeaderProgress(
-                                  displayIdx,
-                                  plan.totalCount,
-                                ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.labelMedium
-                              ?.copyWith(
-                                color: tokens.textPrimary,
-                                fontWeight: FontWeight.w700,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                        ),
-                      ),
-                      if (multiMember)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 4),
-                          child: CompactTapTarget(
-                            below: true,
-                            onTap: _openAllPlansSheet,
-                            child: Material(
-                              color: tokens.primarySoft,
-                              shape: const StadiumBorder(),
-                              child: InkWell(
-                                key: const ValueKey(
-                                  'botgroup-plan-open-all-btn',
-                                ),
-                                customBorder: const StadiumBorder(),
-                                onTap: () => _openAllPlansSheet(),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 9,
-                                    vertical: 4,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        context.tr('全部'),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelSmall
-                                            ?.copyWith(
-                                              color: tokens.primary,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                      ),
-                                      Icon(
-                                        Icons.chevron_right_rounded,
-                                        size: 15,
-                                        color: tokens.primary,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        )
-                      else
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              key: const ValueKey(
-                                'botgroup-plan-open-process-btn',
-                              ),
-                              borderRadius: BorderRadius.circular(8),
-                              onTap: () =>
-                                  widget.onOpenLiveSheet(focused.botId),
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  minHeight: 44,
-                                  minWidth: 44,
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 4,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        context.tr('过程'),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelSmall
-                                            ?.copyWith(
-                                              color: tokens.primary,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                      ),
-                                      Icon(
-                                        Icons.chevron_right_rounded,
-                                        size: 15,
-                                        color: tokens.primary,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      Semantics(
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
                         button: true,
-                        label: context.tr('收起任务清单'),
+                        label: collapseLabel,
                         child: InkWell(
-                          key: const ValueKey('botgroup-plan-collapse-btn'),
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () => _update(() => _expanded = false),
-                          child: SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: Center(
-                              child: Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                size: 20,
-                                color: tokens.textSecondary,
-                              ),
+                          key: const ValueKey(
+                            'botgroup-plan-header-collapse-btn',
+                          ),
+                          borderRadius: radii.smRadius,
+                          onTap: collapse,
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 44),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.checklist_rounded,
+                                  size: 16,
+                                  color: tokens.primary,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    multiMember
+                                        ? '${context.tr('任务清单')} · ${BotMemoryText.botGroupPlanActiveCount(planActivities.length)}'
+                                        : BotMemoryText.planHeaderProgress(
+                                            displayIdx,
+                                            plan.totalCount,
+                                          ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelMedium
+                                        ?.copyWith(
+                                          color: tokens.textSecondary,
+                                          fontWeight: FontWeight.w700,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    action(
+                      multiMember
+                          ? 'botgroup-plan-open-all-btn'
+                          : 'botgroup-plan-open-process-btn',
+                      context.tr(multiMember ? '查看全部任务清单' : '查看实时过程'),
+                      Icons.open_in_full_rounded,
+                      17,
+                      multiMember
+                          ? _openAllPlansSheet
+                          : () => widget.onOpenLiveSheet(focused.botId),
+                    ),
+                    action(
+                      'botgroup-plan-collapse-btn',
+                      collapseLabel,
+                      Icons.keyboard_arrow_down_rounded,
+                      20,
+                      collapse,
+                    ),
+                  ],
                 ),
               ),
               if (multiMember)
@@ -204,18 +156,12 @@ extension on _LiveBotGroupPlanBarState {
                         child: Material(
                           key: ValueKey('botgroup-plan-tab-${act.botId}'),
                           color: selected
-                              ? tokens.primarySoft
-                              : tokens.textPrimary.withValues(alpha: 0.05),
-                          shape: StadiumBorder(
-                            side: selected
-                                ? BorderSide(
-                                    color: tokens.primary.withValues(
-                                      alpha: 0.45,
-                                    ),
-                                    width: 1,
-                                  )
-                                : BorderSide.none,
-                          ),
+                              ? Color.alphaBlend(
+                                  tokens.primarySoft,
+                                  tokens.surface,
+                                )
+                              : tokens.surfaceWell,
+                          shape: const StadiumBorder(),
                           child: InkWell(
                             customBorder: const StadiumBorder(),
                             onTap: () => _update(() {
@@ -237,7 +183,7 @@ extension on _LiveBotGroupPlanBarState {
                                         ?.copyWith(
                                           color: selected
                                               ? tokens.primary
-                                              : tokens.textPrimary,
+                                              : tokens.textSecondary,
                                           fontWeight: selected
                                               ? FontWeight.w700
                                               : FontWeight.w500,

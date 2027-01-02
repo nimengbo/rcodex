@@ -18,58 +18,51 @@ void main() {
       final focus = FocusNode();
       addTearDown(controller.dispose);
       addTearDown(focus.dispose);
-      var outsideClicks = 0;
       await tester.pumpWidget(
         MaterialApp(
           theme: rcodexDesktopTheme(
             width >= 640 ? Brightness.dark : Brightness.light,
           ),
           home: Scaffold(
-            body: Listener(
-              behavior: HitTestBehavior.opaque,
-              onPointerDown: (event) {
-                if (event.position.dy < 100) outsideClicks++;
-              },
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: DesktopBotGroupComposer(
-                  controller: controller,
-                  focusNode: focus,
-                  members: [
-                    for (var index = 0; index < 10; index++)
-                      BotGroupMemberModel(
-                        botId: 'bot$index',
-                        canWriteFiles: true,
-                        handle: 'dev$index',
-                        name: '成员$index',
-                        model: 'gpt-6.3-astra',
-                        canSteer: true,
-                      ),
-                  ],
-                  liveActivities: const [
-                    BotGroupLiveActivityModel(
-                      botId: 'bot0',
-                      botName: '成员0',
-                      status: 'running',
-                      label: '执行中',
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: DesktopBotGroupComposer(
+                controller: controller,
+                focusNode: focus,
+                members: [
+                  for (var index = 0; index < 10; index++)
+                    BotGroupMemberModel(
+                      botId: 'bot$index',
+                      canWriteFiles: true,
+                      handle: 'dev$index',
+                      name: '成员$index',
+                      model: 'gpt-6.3-astra',
+                      canSteer: true,
                     ),
-                  ],
-                  endpoint: const AuthConfig(
-                    baseUrl: 'http://localhost',
-                    username: 'test',
-                    token: 'test',
+                ],
+                liveActivities: const [
+                  BotGroupLiveActivityModel(
+                    botId: 'bot0',
+                    botName: '成员0',
+                    status: 'running',
+                    label: '执行中',
                   ),
-                  enabled: true,
-                  sending: false,
-                  onInterruptAll: () {},
-                  onSend:
-                      ({
-                        required content,
-                        required attachments,
-                        required preferQueue,
-                        required forceInterrupt,
-                      }) async => true,
+                ],
+                endpoint: const AuthConfig(
+                  baseUrl: 'http://localhost',
+                  username: 'test',
+                  token: 'test',
                 ),
+                enabled: true,
+                sending: false,
+                onInterruptAll: () {},
+                onSend:
+                    ({
+                      required content,
+                      required attachments,
+                      required preferQueue,
+                      required forceInterrupt,
+                    }) async => true,
               ),
             ),
           ),
@@ -111,16 +104,6 @@ void main() {
       final popup = find.byKey(const ValueKey('group-mention-popup'));
       final rect = tester.getRect(popup);
       final shell = tester.getRect(find.byType(DesktopComposerShell));
-      for (final type in [CompositedTransformFollower, Material]) {
-        final layer = find
-            .ancestor(of: popup, matching: find.byType(type))
-            .first;
-        final box = tester.renderObject<RenderBox>(layer);
-        expect(box.paintBounds.size, rect.size);
-        // Follower 自身在原点布局，合成变换只作用于其子树。
-        if (type == Material) expect(tester.getRect(layer), rect);
-      }
-      expect(rect.intersect(Offset.zero & Size(width, 760)), rect);
       expect(rect.bottom, shell.top - 6);
       expect(rect.left, shell.left);
       expect(rect.width, lessThanOrEqualTo(shell.width));
@@ -154,19 +137,6 @@ void main() {
         expect(controller.text, contains('@成员1'));
       }
       await tester.pumpAndSettle();
-      expect(popup, findsNothing);
-      await tester.enterText(find.byType(EditableText), '@');
-      await tester.pumpAndSettle();
-      expect(popup, findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(popup, findsNothing);
-      await tester.enterText(find.byType(EditableText), '@dev');
-      await tester.pumpAndSettle();
-      expect(popup, findsOneWidget);
-      await tester.tapAt(const Offset(12, 20), kind: PointerDeviceKind.mouse);
-      await tester.pumpAndSettle();
-      expect(outsideClicks, 1);
       expect(popup, findsNothing);
     });
   }

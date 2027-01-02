@@ -15,7 +15,12 @@ import 'package:remote_vibecoding_mobile/models/botgroup.dart';
 import 'mobile_side_chat_receipts_test.dart' show network, response;
 
 void main() {
-  Future<void> mount(WidgetTester t, Widget child, {bool dark = false}) async {
+  Future<void> mount(
+    WidgetTester t,
+    Widget child, {
+    bool dark = false,
+    double scale = 1,
+  }) async {
     t.view.physicalSize = const Size(320, 640);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
@@ -25,7 +30,10 @@ void main() {
             ? AppThemeFactory.warmCharcoal()
             : AppThemeFactory.warmPaper(),
         builder: (ctx, w) => MediaQuery(
-          data: MediaQuery.of(ctx).copyWith(disableAnimations: true),
+          data: MediaQuery.of(ctx).copyWith(
+            disableAnimations: true,
+            textScaler: TextScaler.linear(scale),
+          ),
           child: w!,
         ),
         home: Scaffold(body: child),
@@ -79,6 +87,58 @@ void main() {
     expectBareFocus(t);
   });
 
+  for (final dark in [false, true]) {
+    testWidgets('旁聊成员切换标题与外沿留白，长角色名可切换 dark=$dark', (t) async {
+      final hub = SideHub();
+      addTearDown(hub.dispose);
+      final net = network(
+        (_) async => response({
+          'thread': {'sideChatId': 'a', 'turns': []},
+        }),
+      );
+      const name = '资深前端研发工程师 · Frontend';
+      await mount(
+        t,
+        Builder(
+          builder: (ctx) => SideButton(
+            hub,
+            () => hub.open(
+              ctx,
+              net,
+              {'scopeType': 'botgroup', 'scopeId': 'g'},
+              {'a': name, 'b': '产品经理'},
+              (_) {},
+              roles: {'a': '移动端工程与组件开发', 'b': '产品规划'},
+            ),
+          ),
+        ),
+        dark: dark,
+        scale: dark ? 1.6 : 1,
+      );
+      await t.tap(find.byType(SideChatIcon));
+      await t.pumpAndSettle();
+      final title = find.text('旁聊');
+      final trigger = find
+          .ancestor(of: title, matching: find.byType(InkWell))
+          .first;
+      final box = t.getRect(trigger);
+      expect(box.height, greaterThanOrEqualTo(44));
+      expect(t.getRect(title).left - box.left, greaterThanOrEqualTo(10));
+      final member = find.descendant(
+        of: trigger,
+        matching: find.textContaining(name),
+      );
+      expect(box.bottom - t.getRect(member).bottom, greaterThanOrEqualTo(4));
+      await t.tap(title);
+      await t.pumpAndSettle();
+      expect(find.text('选择询问成员'), findsOneWidget);
+      await t.tap(find.text('产品规划'));
+      await t.pumpAndSettle();
+      expect(hub.target, 'b');
+      expect(t.takeException(), isNull);
+    });
+  }
+
   testWidgets('群检索聚焦描边、非空清除键与清空后列表恢复', (t) async {
     final groups = [
       for (final id in ['a', 'b'])
@@ -94,13 +154,19 @@ void main() {
         builder: (list, _, _) => Text('groups=${list.length}'),
       ),
     );
+    expect(
+      t.getSize(find.byKey(const ValueKey('drawer-task-board'))).height,
+      44,
+    );
+    expect(t.getSize(find.byTooltip('搜索协作群')), const Size.square(44));
+    expect(find.byType(TextField), findsNothing);
     await t.tap(find.byTooltip('搜索协作群'));
     await t.pumpAndSettle();
     expect(find.byTooltip('清空'), findsNothing);
     final capsule = find.byWidgetPredicate(
       (w) =>
           w is Container &&
-          w.constraints?.maxHeight == 38 &&
+          w.constraints?.maxHeight == 36 &&
           w.decoration is BoxDecoration &&
           (w.decoration as BoxDecoration).border?.top.width == 1.5,
     );

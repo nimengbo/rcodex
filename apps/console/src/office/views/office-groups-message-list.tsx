@@ -108,20 +108,12 @@ export function OfficeGroupsMessageList({
 }: OfficeGroupsMessageListProps) {
   const [htmlSource, setHtmlSource] = React.useState<OfficeHtmlSource | null>(null)
   React.useEffect(() => setHtmlSource(null), [activeGroup?.id])
-  const initialMsgKeysRef = React.useRef<{ groupId?: string; keys: Set<string>; seeded: boolean }>({
-    groupId: undefined,
-    keys: new Set(),
-    seeded: false,
-  })
-  if (initialMsgKeysRef.current.groupId !== activeGroup?.id) {
-    initialMsgKeysRef.current = {
-      groupId: activeGroup?.id,
-      keys: new Set(messages.map((m) => String(m.id || m.seq))),
-      seeded: messages.length > 0,
-    }
-  } else if (!initialMsgKeysRef.current.seeded && messages.length > 0) {
-    initialMsgKeysRef.current.keys = new Set(messages.map((m) => String(m.id || m.seq)))
-    initialMsgKeysRef.current.seeded = true
+  const [initial, setInitial] = React.useState<{ id?: string; keys: Set<string>; seeded: boolean }>(
+    () => ({ keys: new Set(), seeded: false })
+  )
+  const ready = messages.length > 0
+  if (initial.id !== activeGroup?.id || (!initial.seeded && ready)) {
+    setInitial({ id: activeGroup?.id, keys: new Set(messages.map((m) => String(m.id || m.seq))), seeded: ready })
   }
   if (messages.length === 0) {
     return (
@@ -214,7 +206,7 @@ export function OfficeGroupsMessageList({
         }
 
         const isFreshArrive =
-          initialMsgKeysRef.current.seeded && !initialMsgKeysRef.current.keys.has(msgKey)
+          initial.seeded && !initial.keys.has(msgKey)
         return (
           <div key={msgKey} className={cn("flex items-start gap-2.5", isFreshArrive && "rc-stream-arrive")}>
             <OfficeEmployeeAvatar

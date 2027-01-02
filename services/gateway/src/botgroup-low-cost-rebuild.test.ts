@@ -432,8 +432,8 @@ test("BotGroupService 低消耗重建全链路：rebuildReason 判定、胶囊�
     assert.equal(historyFile.length, 6);
     assert.equal("handoverCapsule" in (historyFile[0] as unknown as Record<string, unknown>), false);
   } finally {
-    service.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await service.dispose();
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -773,8 +773,8 @@ test("scope && delivery 模式：脏游标归零、落后 500 条及超预算续
     bindings = await store.getMemberSessions(group.id);
     assert.ok(bindings["lead-1"]!.lastSeenSeq >= beforeBudgetSeq + 30);
   } finally {
-    service.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await service.dispose();
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -932,8 +932,8 @@ test("scope && delivery 回落重建恢复 L0 Repo Map 与最新 40 条，预检
     const bindings = await store.getMemberSessions(group.id);
     assert.equal(bindings["lead-1"]?.rebuildDetail, "账号额度受限，已自动切号新建会话");
   } finally {
-    service.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await service.dispose();
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -1080,8 +1080,8 @@ test("硬/软配置分离：软变更不重建且追加 ≤1200 字增量提示�
     assert.equal(buildBotGroupSoftConfigUpdateNotice(undefined, nextHash, snap), "");
     assert.equal(buildBotGroupSoftConfigUpdateNotice(nextHash, nextHash, snap), "");
   } finally {
-    service.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await service.dispose();
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -1259,8 +1259,8 @@ test("特殊轮次隔离（定时/planOnly）不覆盖主会话，可恢复 canc
     assert.equal(continueIds.length, continueCountBefore);
     assert.equal(startIds.length, 5);
   } finally {
-    service.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await service.dispose();
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 
@@ -1382,8 +1382,8 @@ test("软配置更新遇续聊中断（带半截正文/failureReason）不提前
     assert.equal(continuePrompts.length, 3);
     assert.doesNotMatch(continuePrompts[2]!, /本群配置\/成员或个人记忆已更新/);
   } finally {
-    service.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await service.dispose();
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
 

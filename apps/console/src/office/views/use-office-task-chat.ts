@@ -38,7 +38,7 @@ export function useOfficeTaskChat(opts: {
   const [messages, setMessages] = React.useState<TaskBotChatMessage[]>([])
 
   const activeBotIdRef = React.useRef("")
-  activeBotIdRef.current = activeBotId
+  React.useLayoutEffect(() => { activeBotIdRef.current = activeBotId })
   const chatReqSeqRef = React.useRef(0)
   const chatAbortRef = React.useRef<AbortController | null>(null)
   const prevRunningRef = React.useRef(false)

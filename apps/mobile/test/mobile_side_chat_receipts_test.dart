@@ -1,4 +1,5 @@
 import 'package:remote_vibecoding_mobile/widgets/side_chat_icon.dart';
+import 'package:remote_vibecoding_mobile/theme/app_modal_style.dart';
 import 'dart:async';
 import 'package:remote_vibecoding_mobile/models/botgroup.dart';
 import 'dart:convert';
@@ -530,17 +531,20 @@ void main() {
     );
     await tester.tap(find.byType(SideChatIcon));
     await tester.pumpAndSettle();
+    final panel = find.byKey(const ValueKey('app-modal-sheet-surface'));
+    const available = 640 - AppModalStyle.sheetHorizontalInset;
     expect(
-      tester.getSize(find.byType(DraggableScrollableSheet)).height,
-      closeTo(640 * .74, 1),
+      tester.getSize(panel).height,
+      closeTo(available * .74, 1),
     );
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     await tester.pumpAndSettle();
     expect(
-      tester.getSize(find.byType(DraggableScrollableSheet)).height,
-      closeTo(640 * .92, 1),
+      tester.getSize(panel).height,
+      closeTo((available - 300) * .92, 1),
     );
     expect(tester.takeException(), isNull);
+    expect(tester.getBottomLeft(panel).dy, lessThanOrEqualTo(340));
     tester.view.resetViewInsets();
     await tester.pumpAndSettle();
     await tester.tap(find.text('带入主输入框'));

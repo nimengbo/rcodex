@@ -1,5 +1,5 @@
 import { pushText, outputPhase } from "./push-text-sanitizer.js";
-import { parsePush } from "../../relay/src/apns-payload.js";
+import { internalTree } from "./test-support/distribution.test.js";
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
@@ -10,6 +10,27 @@ import { ApnsPushService } from "./apns-push-service.js";
 import { PushDeviceStore } from "./push-device-store.js";
 import { pushRoute } from "./push-route.js";
 import type { ServerMessage } from "./protocol.js";
+
+const relayParser = internalTree ? (await import("../../relay/src/apns-payload.js")).parsePush : undefined;
+
+// 公开仓独立检查出站协议，内网再用真实接收端逐条解析。
+function parsePush(row: Record<string, any>) {
+  assert.ok(["alert", "liveactivity"].includes(row.pushType));
+  assert.ok(Array.isArray(row.targets) && row.targets.length > 0);
+  for (const target of row.targets) {
+    assert.match(target.deviceToken, /^[a-f0-9]{64}$/i);
+    assert.ok(["production", "sandbox"].includes(target.environment));
+  }
+  if (row.pushType === "alert") {
+    assert.ok(row.alert.title && row.alert.body && row.alert.route.targetId);
+    assert.equal(row.liveActivity, undefined);
+  } else {
+    assert.ok(["start", "update", "end"].includes(row.liveActivity.event));
+    assert.ok(row.liveActivity.contentState.status);
+    assert.equal(row.alert, undefined);
+  }
+  relayParser?.(row);
+}
 
 const hex = (n: number) => n.toString(16).padStart(64, "0");
 const device = (n: number) => ({

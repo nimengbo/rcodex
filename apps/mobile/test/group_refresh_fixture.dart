@@ -66,6 +66,11 @@ class GroupRefreshFixture {
       return;
     }
     final path = request.uri.path;
+    if (path.endsWith('/stream')) {
+      request.response.statusCode = HttpStatus.noContent;
+      await request.response.close();
+      return;
+    }
     if (path == '/botgroups') groupListRequests++;
     final body = switch (path) {
       '/taskbots' => {

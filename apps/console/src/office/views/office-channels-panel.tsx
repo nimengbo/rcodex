@@ -155,7 +155,7 @@ export function OfficeChannelsPanel({
   const [qrRebindChannelId, setQrRebindChannelId] = React.useState<string | undefined>(undefined)
   const [qrCheckingActivation, setQrCheckingActivation] = React.useState(false)
   const qrSessionRef = React.useRef("")
-  qrSessionRef.current = qrSessionId
+  React.useLayoutEffect(() => { qrSessionRef.current = qrSessionId })
 
   // 飞书配置抽屉
   const [feishuOpen, setFeishuOpen] = React.useState(false)
@@ -546,17 +546,14 @@ export function OfficeChannelsPanel({
               {
                 kind: "wechat" as const,
                 actionLabel: "扫码绑定",
-                onClick: () => void startWeChatQr(),
               },
               {
                 kind: "feishu" as const,
                 actionLabel: "去配置",
-                onClick: openFeishuCreate,
               },
               {
                 kind: "wecom" as const,
                 actionLabel: "添加群机器人",
-                onClick: openWeComCreate,
               },
             ]
           ).map((card) => {
@@ -577,7 +574,11 @@ export function OfficeChannelsPanel({
                 </div>
                 <button
                   type="button"
-                  onClick={card.onClick}
+                  onClick={() => {
+                    if (card.kind === "wechat") void startWeChatQr()
+                    else if (card.kind === "feishu") openFeishuCreate()
+                    else openWeComCreate()
+                  }}
                   className="inline-flex h-8 shrink-0 items-center justify-center rounded-full bg-[var(--office-secondary)] px-4 text-xs font-medium text-[var(--office-fg)] transition-colors hover:bg-[var(--office-hover)] max-sm:min-h-[44px]"
                 >
                   {card.actionLabel}
@@ -591,9 +592,9 @@ export function OfficeChannelsPanel({
           {channels.map((item) => {
             const isFeishuMissingPlugin = item.kind === "feishu" && !feishuPluginReady
             const needsActivation = item.kind === "wechat" && Boolean(item.needsActivationMessage)
-            let dotClass = "bg-[var(--office-hairline-strong)]"
+            let dotClass: string
             let statusTextClass = "text-[var(--office-fg-muted)]"
-            let statusText = "已暂停"
+            let statusText: string
 
             if (!item.enabled || item.status === "disabled") {
               dotClass = "bg-[var(--office-hairline-strong)]"

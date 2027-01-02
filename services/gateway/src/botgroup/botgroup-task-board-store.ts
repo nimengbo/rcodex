@@ -126,11 +126,14 @@ export class BotGroupTaskBoardStore {
     this.now = deps.now ?? (() => new Date());
   }
 
-  dispose(): void {
+  async dispose(): Promise<void> {
     for (const timer of this.syncTimers.values()) {
       clearTimeout(timer);
     }
     this.syncTimers.clear();
+    // 每群队尾已串联此前的写入。等待在途投影结束，避免目录回收与原子改名并发。
+    // 各写入的异常仍由原调用方处理，关闭时需等所有群都结束。
+    await Promise.allSettled(this.writeQueues.values());
   }
 
   /** 路由只读有界快照，冷启动也不触发消息回填或抢占投影写队列。 */

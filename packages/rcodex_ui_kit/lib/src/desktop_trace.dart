@@ -6,7 +6,6 @@ import 'desktop_code_block.dart';
 import 'desktop_icon.dart';
 import 'desktop_motion.dart';
 import 'desktop_primitives.dart';
-import 'desktop_shimmer.dart';
 import 'desktop_theme.dart';
 import 'desktop_tokens.dart';
 
@@ -231,9 +230,9 @@ final class _DesktopTraceBlockState extends State<DesktopTraceBlock> {
                     ],
                     const SizedBox(width: 8),
                     Expanded(
-                      child: DesktopShimmerText(
-                        summaryText,
-                        running: hasRunning,
+                      child: _TraceShimmerText(
+                        text: summaryText,
+                        active: hasRunning,
                         style: DesktopType.caption.copyWith(
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
@@ -528,5 +527,90 @@ final class _TraceStatusIcon extends StatelessWidget {
         color: tokens.semantic(DesktopTone.success).base,
       ),
     };
+  }
+}
+
+final class _TraceShimmerText extends StatefulWidget {
+  const _TraceShimmerText({
+    required this.text,
+    required this.active,
+    required this.style,
+  });
+
+  final String text;
+  final bool active;
+  final TextStyle style;
+
+  @override
+  State<_TraceShimmerText> createState() => _TraceShimmerTextState();
+}
+
+final class _TraceShimmerTextState extends State<_TraceShimmerText>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _controller;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncAnimation();
+  }
+
+  @override
+  void didUpdateWidget(covariant _TraceShimmerText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) _syncAnimation();
+  }
+
+  void _syncAnimation() {
+    if (!widget.active || !DesktopMotion.shouldRunAmbientLoop(context)) {
+      _controller?.dispose();
+      _controller = null;
+      return;
+    }
+    _controller ??= AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    if (controller == null) {
+      return Text(
+        widget.text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: widget.style,
+      );
+    }
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final baseColor = widget.style.color ?? Colors.grey;
+        final highlight = Color.lerp(baseColor, Colors.white, 0.55) ?? baseColor;
+        final t = controller.value * 2 - 0.5;
+        return ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (bounds) => LinearGradient(
+            begin: Alignment(t - 0.4, 0),
+            end: Alignment(t + 0.4, 0),
+            colors: [baseColor, highlight, baseColor],
+          ).createShader(bounds),
+          child: Text(
+            widget.text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: widget.style,
+          ),
+        );
+      },
+    );
   }
 }

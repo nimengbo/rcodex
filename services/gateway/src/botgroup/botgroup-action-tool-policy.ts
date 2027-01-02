@@ -65,6 +65,7 @@ export type BotGroupActionToolRejection =
   | "invalid_quality_check"
   | "quality_check_disabled"
   | "unknown_operation"
+  | "stale_turn_id"
   | "parallel_branch_active"
   | "duplicate_wave_target"
   | "scheduled_or_verify"
@@ -179,7 +180,7 @@ export class BotGroupActionToolPolicy {
     toolRejectedOperation?: string;
     toolRejectedTargets?: Array<{ botId: string; reason: string }>;
   }> {
-    const turn: Turn = { ...context, turnId: randomUUID(), expiresAt: this.now() + 30 * 60_000 };
+    const turn: Turn = { ...context, turnId: randomUUID(), expiresAt: this.now() + 6 * 60 * 60_000 };
     const close = () => {
       turn.closed = true;
       if (turn.sessionId && this.turns.get(turn.sessionId) === turn) this.turns.delete(turn.sessionId);
@@ -231,12 +232,32 @@ export class BotGroupActionToolPolicy {
 
   submit(sessionId: string, token: string, operation: unknown, args: Record<string, unknown>) {
     const turn = this.turns.get(sessionId);
-    if (!turn || turn.expiresAt <= this.now()) return { ok: false, error: "no_active_turn" };
+    const warn = (reason: string) => console.warn("[群动作]", {
+      sessionId: sessionId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64), reason,
+      operation: operation === "botgroup_delegate" || operation === "botgroup_ask_user" ? operation : "unknown",
+    });
+    const now = this.now();
+    if (!turn || turn.closed || turn.expiresAt <= now) {
+      const reason = !turn || turn.closed ? "turn_not_found_or_closed" : "turn_expired";
+      warn(reason);
+      return { ok: false, error: "no_active_turn", reason };
+    }
     const expected = Buffer.from(this.signature(sessionId, turn));
     const actual = Buffer.from(token);
-    if (actual.length !== expected.length || !timingSafeEqual(actual, expected))
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+      warn("unauthorized");
       return { ok: false, error: "unauthorized" };
-    if (args.turnId !== turn.turnId) return { ok: false, error: "no_active_turn" };
+    }
+    if (operation === "botgroup_delegate" && !turn.allowDelegate && turn.wave &&
+        !turn.wave.isExplicitSynthesisTurn && turn.wave.participantBotIds.length > 1) {
+      warn("parallel_branch_active");
+      return { ok: false, error: "parallel_branch_active", message: "并行分支禁止派单，请直接输出正文，由汇总人统一交棒。" };
+    }
+    if (args.turnId !== turn.turnId) {
+      warn("stale_turn_id");
+      return { ok: false, error: "stale_turn_id", message: "传入的 turnId 已过期，请使用本轮提示词末尾的最新 turnId。" };
+    }
+    turn.expiresAt = Math.max(turn.expiresAt, now + 60 * 60_000);
     // 只记录本轮已鉴权调用，过期请求不得影响新轮次的权限。
     turn.attempted = true;
     if ("groupId" in args || "botId" in args || "senderBotId" in args) {

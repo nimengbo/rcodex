@@ -228,7 +228,7 @@ export function OfficeGroupsView({
     onConsumePendingHandoff?.()
   }, [pendingQuote, pendingFiles, pendingLocalFileRefs, groupAttachments, onConsumePendingHandoff])
 
-  const groupScroll = useOfficeChatScroll({
+  const { containerRef, contentRef, handleScroll, showJumpBottom, scrollToBottom } = useOfficeChatScroll({
     scopeKey: activeGroup?.id ?? "",
     itemCount: messages.length,
     loading: timelineLoading,
@@ -532,8 +532,8 @@ export function OfficeGroupsView({
           )}
         >
           <div className="relative flex min-h-0 flex-1 flex-col">
-            <ScrollMaskArea viewportRef={groupScroll.containerRef} onViewportScroll={groupScroll.handleScroll} viewportClassName={cn("px-3 py-4", !showPreviewPanel && "sm:px-6")}>
-              <div ref={groupScroll.contentRef} className={cn("mx-auto flex w-full flex-col gap-4", showPreviewPanel ? "max-w-full" : "max-w-[780px]")}>
+            <ScrollMaskArea viewportRef={containerRef} onViewportScroll={handleScroll} viewportClassName={cn("px-3 py-4", !showPreviewPanel && "sm:px-6")}>
+              <div ref={contentRef} className={cn("mx-auto flex w-full flex-col gap-4", showPreviewPanel ? "max-w-full" : "max-w-[780px]")}>
                 {localFolder.status === "unavailable" && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--warning-soft)] px-3.5 py-2 text-xs text-[var(--warning-foreground)]">
                     <span className="inline-flex items-center gap-1.5">
@@ -575,11 +575,11 @@ export function OfficeGroupsView({
                 )}
               </div>
             </ScrollMaskArea>
-            {groupScroll.showJumpBottom && (
+            {showJumpBottom && (
               <button
                 type="button"
                 aria-label="回到底部"
-                onClick={() => groupScroll.scrollToBottom("smooth")}
+                onClick={() => scrollToBottom("smooth")}
                 className="office-card-surface absolute right-5 bottom-3 z-20 inline-flex size-9 items-center justify-center rounded-full text-[var(--office-fg)] shadow-[var(--office-shadow-lift)] max-sm:size-11"
               >
                 <ArrowDownIcon className="size-4" />

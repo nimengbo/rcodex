@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_text.dart';
 import '../../models/taskbot.dart';
 
-import '../../theme/app_layout_tokens.dart';
+import '../../theme/app_contrast.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_theme_tokens.dart';
 import '../botgroups/botgroup_drawer_tile.dart';
@@ -228,15 +228,17 @@ class TaskBotDrawerTile extends StatelessWidget {
     );
     final needsAttention = bot.needsAttention;
     final rail = SessionRailStyle.of(context);
-    final warningSurface = Color.alphaBlend(tokens.warningSoft, tokens.surface);
-    final cutoutColor = selected
-        ? tokens.paper
-        : needsAttention
-        ? warningSurface
-        : rail?.background ?? tokens.pageBackground;
-    final badgeBackground = warningSurface;
+    final railBg = rail?.background ?? tokens.drawerEnd;
+    final cutoutColor = selected ? tokens.paper : railBg;
+    final tile = tokens.drawerTile(selected, Colors.transparent);
+    final badgeBackground = Color.alphaBlend(tokens.warningSoft, railBg);
+    final badgeInk = readable(
+      tokens.warningText,
+      tokens.textPrimary,
+      badgeBackground,
+    );
     final subtitleColor = sub.attention
-        ? tokens.warningText
+        ? readable(tokens.warningText, tokens.textPrimary, cutoutColor)
         : sub.highlight
         ? tokens.primary
         : tokens.textMuted;
@@ -248,18 +250,13 @@ class TaskBotDrawerTile extends StatelessWidget {
         child: AnimatedContainer(
           duration: AppMotion.resolve(context, AppMotion.standard),
           curve: AppMotion.stateCurve,
-          decoration: tokens
-              .drawerTile(
-                selected,
-                needsAttention ? warningSurface : Colors.transparent,
-              )
-              .copyWith(borderRadius: AppLayoutTokens.panelRadius),
+          decoration: tile,
           child: Material(
             key: ValueKey('drawer-taskbot-tile-${bot.id}'),
             color: Colors.transparent,
-            borderRadius: AppLayoutTokens.panelRadius,
+            borderRadius: tokens.drawerTileRadius,
             child: InkWell(
-              borderRadius: AppLayoutTokens.panelRadius,
+              borderRadius: tokens.drawerTileRadius,
               onTap: onOpen,
               onLongPress: onLongPress,
               child: ConstrainedBox(
@@ -356,7 +353,7 @@ class TaskBotDrawerTile extends StatelessWidget {
                                                 ?.copyWith(
                                                   fontSize: 10,
                                                   fontWeight: FontWeight.w700,
-                                                  color: tokens.warningText,
+                                                  color: badgeInk,
                                                 ),
                                           ),
                                         ),

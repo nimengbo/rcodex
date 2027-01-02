@@ -1,3 +1,4 @@
+import 'package:rcodex_protocol/services/gateway_api_exception.dart';
 import 'dart:async';
 import 'package:remote_vibecoding_mobile/models/session_attachment.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,7 +46,7 @@ void main() {
       upload: (_) async => [],
       send: (item, files) async {
         sent++;
-        if (reject) throw Exception('offline');
+        if (reject) throw const GatewayApiException(message: '拒绝',statusCode: 403);
         return gate.future;
       },
     );
@@ -126,7 +127,7 @@ void main() {
       upload: (_) async => const [],
       send: (item, _) async {
         capturedTargets.add(item.replyTarget);
-        if (shouldFail) throw Exception('net');
+        if (shouldFail) throw const GatewayApiException(message: '拒绝',statusCode: 400);
         return BotGroupSendResult.fromJson({
           'userMessage': {
             'seq': 20,

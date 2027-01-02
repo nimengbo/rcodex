@@ -60,7 +60,6 @@ class GatewayApi extends protocol.GatewayApi {
     GatewayConnectionQuality? connectionQuality,
     super.requestTimeout,
     super.sessionStartupTimeout,
-    super.botGroupSendTimeout,
     super.sessionImportPollInterval,
   }) : super(
          resolver: resolver,
@@ -91,7 +90,6 @@ class GatewayApi extends protocol.GatewayApi {
           connectionQuality: connectionQuality,
           requestTimeout: requestTimeout,
           sessionStartupTimeout: sessionStartupTimeout,
-          botGroupSendTimeout: botGroupSendTimeout,
           sessionImportPollInterval: sessionImportPollInterval,
         );
 }

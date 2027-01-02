@@ -112,7 +112,7 @@ class HonorPodium extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   child: Text(
-                    '#${row.rank} · \u2068${row.identity.displayName}\u2069',
+                    context.tr('#${row.rank} · \u2068${row.identity.displayName}\u2069'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

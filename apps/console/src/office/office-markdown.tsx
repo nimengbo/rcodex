@@ -82,7 +82,7 @@ export function OfficeSafeMarkdown({ content, renderLink }: { content: string; r
       if (
         trimmed.includes("|") &&
         i + 1 < lines.length &&
-        /^\|?\s*[:\-]+\s*(\|\s*[:\-]+\s*)+\|?$/.test((lines[i + 1] ?? "").trim())
+        /^\|?\s*[:-]+\s*(\|\s*[:-]+\s*)+\|?$/.test((lines[i + 1] ?? "").trim())
       ) {
         const parseRow = (r: string) =>
           r

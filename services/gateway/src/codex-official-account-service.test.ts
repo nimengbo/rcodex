@@ -65,7 +65,7 @@ test("CodexProviderRuntimeConfig 隔离 default 与追加官方账号槽位目�
   assert.match(fs.readFileSync(slotPrepared.configPath, "utf8"), /official__acct-1234/);
 });
 
-test("CodexOfficialAccountService 支持 12 槽位、登录提交、备注、无阻塞切号、移除清理与权限 0600", async (t) => {
+test("CodexOfficialAccountService 支持 64 槽位、登录提交、备注、无阻塞切号、移除清理与权限 0600", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rcodex-codex-multi-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const metadataFilePath = path.join(dir, "codex-official-accounts.json");
@@ -170,13 +170,13 @@ test("CodexOfficialAccountService 支持 12 槽位、登录提交、备注、无
   assert.equal(afterRemove.accounts.length, 1);
   assert.equal(fs.existsSync(slot2Dir), false);
 
-  // 5. 重启从磁盘恢复元数据，并验证 12 槽位上限
+  // 5. 重启从磁盘恢复元数据，并验证 64 槽位上限
   const serviceReloaded = makeService();
   t.after(() => serviceReloaded.shutdown());
   const seeded = JSON.parse(fs.readFileSync(metadataFilePath, "utf8")) as {
     version: number; activeAccountId: string; accounts: Array<Record<string, unknown>>; updatedAt: string;
   };
-  for (let i = 1; i < 12; i++) {
+  for (let i = 1; i < 64; i++) {
     seeded.accounts.push({
       id: `acct-slot${i}`,
       isDefault: false,

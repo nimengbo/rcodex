@@ -193,28 +193,68 @@ void main() {
       expect(find.text('间隔须为 5 至 10080 分钟'), findsNothing);
     });
   }
-  testWidgets('H01 窄屏菜单五项图标、顺序与紧凑行高', (tester) async {
+  DesktopBotGroupHeader header({
+    bool flowOpen = false,
+    List<BotGroupLiveActivityModel> activities = const [],
+  }) {
     void noop() {}
+    return DesktopBotGroupHeader(
+      group: _group,
+      endpoint: _endpoint,
+      liveActivities: activities,
+      flowOpen: flowOpen,
+      processExpanded: false,
+      onToggleFlow: noop,
+      onToggleProcessExpanded: noop,
+      onOpenSessions: noop,
+      onOpenGit: noop,
+      onOpenFiles: noop,
+      onOpenSchedules: noop,
+      onOpenSettings: noop,
+      onSelectLiveBot: (_) {},
+      onMentionMember: (_) {},
+    );
+  }
+
+  testWidgets('交互流按钮空闲时无圆点，待审批时显示警示圆点', (tester) async {
+    await _show(tester, header());
+    final trigger = find.byTooltip('查看最近协作交互流');
+    final dot = find.descendant(
+      of: trigger,
+      matching: find.byType(GroupPulseDot),
+    );
+    expect(
+      find.descendant(of: trigger, matching: find.text('交互流')),
+      findsOneWidget,
+    );
+    expect(dot, findsNothing);
     await _show(
       tester,
-      DesktopBotGroupHeader(
-        group: _group,
-        endpoint: _endpoint,
-        liveActivities: const [],
-        flowOpen: false,
-        processExpanded: false,
-        onToggleFlow: noop,
-        onToggleProcessExpanded: noop,
-        onOpenSessions: noop,
-        onOpenGit: noop,
-        onOpenFiles: noop,
-        onOpenSchedules: noop,
-        onOpenSettings: noop,
-        onSelectLiveBot: (_) {},
-        onMentionMember: (_) {},
+      header(
+        activities: const [
+          BotGroupLiveActivityModel(
+            botId: 'dev',
+            botName: '开发',
+            status: 'waiting_approval',
+            label: '待审批',
+          ),
+        ],
       ),
-      width: 900,
     );
+    expect(find.text('交互流 · 1'), findsOneWidget);
+    expect(tester.widget<GroupPulseDot>(dot).tone, DesktopTone.warning);
+  });
+
+  testWidgets('极窄顶栏在更多菜单中显示收起交互流', (tester) async {
+    await _show(tester, header(flowOpen: true), width: 400);
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    expect(find.text('收起交互流'), findsOneWidget);
+    expect(find.text('对话'), findsNothing);
+  });
+
+  testWidgets('H01 窄屏菜单五项图标、顺序与紧凑行高', (tester) async {
+    await _show(tester, header(), width: 900);
     await tester.tap(find.byTooltip('更多操作'));
     await tester.pumpAndSettle();
     final items = find.byType(PopupMenuItem<DesktopHeaderAction>);

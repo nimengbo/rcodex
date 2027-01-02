@@ -315,8 +315,10 @@ Widget buildBotGroupFeed(
                             entry.pending.uploadingAttachments,
                         hasLiveActivities: activities.isNotEmpty,
                         failed: entry.pending.failed,
+                        confirming: entry.pending.status == OutboundStatus.confirming,
+                        unconfirmed: entry.pending.status == OutboundStatus.unconfirmed,
                         errorMessage: entry.pending.errorMessage,
-                        onRetry: entry.pending.failed && !outbound.sending
+                        onRetry: entry.pending.canRetry && !outbound.sending
                             ? () => unawaited(
                                 outbound.retryPendingOutbound(
                                   entry.pending.localId,

@@ -1,3 +1,4 @@
+import { resolveLinkedFileWorkspace, resolveSessionFileWorkspace } from "./session-file-worktree.js";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -49,11 +50,16 @@ test("拒绝其他仓库、白名单外 worktree 及子目录会话扩大到仓�
   await fs.mkdir(other);
   f.git(other, "init");
   await fs.writeFile(path.join(other, "a.png"), "other");
-  await assert.rejects(() => resolveSessionFileLink({ ...f, href: `${other}/a.png` }), /session_file_path_escape/);
-  await assert.rejects(() => resolveSessionFileLink({ ...f, href: `${f.worktree}/a.png`, allowedFilesystemRoots: [f.main] }), /workspace_not_allowed|session_file_path_escape/);
-  await assert.rejects(() => readSessionTextFile({ ...f, worktreePath: other, relativePath: "a.png" }), /session_file_path_escape/);
+  const external = await resolveSessionFileLink({ ...f, href: `${other}/a.png` });
+  assert.equal(external.scope, "external");
+  assert.equal(external.readonly, true);
+  assert.equal(external.worktreePath, f.root);
+  await assert.rejects(() => resolveLinkedFileWorkspace({ ...f, absolutePath: `${other}/a.png` }), /session_file_path_escape/);
+  await assert.rejects(() => resolveLinkedFileWorkspace({ ...f, absolutePath: `${f.worktree}/a.png`, allowedFilesystemRoots: [f.main] }), /workspace_not_allowed|session_file_path_escape/);
+  await assert.rejects(() => resolveSessionFileWorkspace({ ...f, worktreePath: other }), /session_file_path_escape/);
+  await assert.rejects(() => readSessionTextFile({ ...f, allowedFilesystemRoots: [f.main], worktreePath: other, relativePath: "a.png" }), /session_file_path_escape/);
   await fs.mkdir(path.join(f.main, "nested"));
-  await assert.rejects(() => resolveSessionFileLink({ ...f, session: { ...f.session, workspacePath: path.join(f.main, "nested") }, href: `${f.main}/a.png` }), /session_file_path_escape/);
+  await assert.rejects(() => resolveLinkedFileWorkspace({ ...f, session: { ...f.session, workspacePath: path.join(f.main, "nested") }, absolutePath: `${f.main}/a.png` }), /session_file_path_escape/);
 });
 
 test("后续请求重新核验 worktree 登记，不能伪造 .git 指针或复用过期授权", async (t) => {
@@ -62,11 +68,13 @@ test("后续请求重新核验 worktree 登记，不能伪造 .git 指针或复�
   await fs.mkdir(forged);
   await fs.copyFile(path.join(f.worktree, ".git"), path.join(forged, ".git"));
   await fs.writeFile(path.join(forged, "a.png"), "forged");
-  await assert.rejects(() => resolveSessionFileLink({ ...f, href: `${forged}/a.png` }), /session_file_path_escape/);
+  await assert.rejects(() => resolveSessionFileLink({ ...f, href: `${forged}/a.png`, allowedFilesystemRoots: [f.main] }),
+    { code: "session_external_root_not_allowed" });
+  await assert.rejects(() => resolveLinkedFileWorkspace({ ...f, absolutePath: `${forged}/a.png` }), /session_file_path_escape/);
   await resolveSessionFileLink({ ...f, href: `${f.worktree}/a.png` });
   const gitDir = (await fs.readFile(path.join(f.worktree, ".git"), "utf8")).trim().slice(8);
   await fs.writeFile(path.join(gitDir, "gitdir"), `${forged}/.git\n`);
-  await assert.rejects(() => resolveSessionDownloadFile({ ...f, worktreePath: f.worktree, relativePath: "a.png" }), /session_file_path_escape/);
+  await assert.rejects(() => resolveSessionFileWorkspace({ ...f, worktreePath: f.worktree }), /session_file_path_escape/);
 });
 
 test("worktree 内文件、目录符号链接与路径上探均被拒绝", async (t) => {
