@@ -1,23 +1,21 @@
 import 'dart:async';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as path;
 import 'package:rcodex_protocol/models/remote_session.dart';
-import 'package:rcodex_protocol/models/session_type.dart';
 import 'package:rcodex_ui_kit/rcodex_ui_kit.dart';
 
 import '../gateway/desktop_data.dart';
 import '../gateway/desktop_realtime.dart';
 import '../gateway/desktop_session_approvals.dart';
-import 'desktop_composer.dart';
 import 'desktop_conversation.dart';
-import 'desktop_model_picker.dart';
 import 'desktop_directory_status.dart';
 import 'directory_refresh.dart';
 import 'desktop_view_parts.dart';
 import 'desktop_workspace_parts.dart';
 import 'local_files/quote_to_chat_store.dart';
+
+import 'sessions/session_create_draft.dart';
 
 part 'desktop_session_rows.dart';
 
@@ -69,6 +67,7 @@ final class _DesktopSessionsViewState extends State<DesktopSessionsView> {
   bool _draftOpen = false;
   bool _draftActive = false;
   String? _draftWorkspaceSeed;
+  int _draftGeneration = 0;
   final _pinnedIds = <String>{};
   final _archivedIds = <String>{};
   final _collapsedWorkspaces = <String>{};
@@ -212,6 +211,8 @@ final class _DesktopSessionsViewState extends State<DesktopSessionsView> {
       _drafts.clear();
       _draftOpen = false;
       _draftActive = false;
+      _draftWorkspaceSeed = null;
+      _draftGeneration++;
       _searchController.clear();
       _search = '';
 
@@ -297,7 +298,7 @@ final class _DesktopSessionsViewState extends State<DesktopSessionsView> {
     setState(() {
       _draftOpen = true;
       _draftActive = true;
-      _draftWorkspaceSeed = workspace;
+      _draftWorkspaceSeed = workspace ?? _entry?.workspace;
     });
   }
 
@@ -342,6 +343,8 @@ final class _DesktopSessionsViewState extends State<DesktopSessionsView> {
       setState(() {
         _draftOpen = false;
         _draftActive = false;
+        _draftWorkspaceSeed = null;
+        _draftGeneration++;
       });
       return;
     }
@@ -363,7 +366,13 @@ final class _DesktopSessionsViewState extends State<DesktopSessionsView> {
   void _closeOtherTabs() {
     final activeId = _draftActive ? _draftTabId : _entry?.id;
     setState(() {
-      if (activeId != _draftTabId) _draftOpen = false;
+      if (activeId != _draftTabId) {
+        _draftOpen = false;
+        _draftWorkspaceSeed = null;
+        _draftGeneration++;
+      } else {
+        _entry = null;
+      }
       _openEntries.removeWhere((item) => item.id != activeId);
       _unreadIds.removeWhere((id) => id != activeId);
       _drafts.removeWhere((id, _) => id != activeId);
@@ -375,6 +384,8 @@ final class _DesktopSessionsViewState extends State<DesktopSessionsView> {
     setState(() {
       _draftOpen = false;
       _draftActive = false;
+      _draftWorkspaceSeed = null;
+      _draftGeneration++;
       _openEntries.clear();
       _unreadIds.clear();
       _drafts.clear();
@@ -542,7 +553,15 @@ final class _DesktopSessionsViewState extends State<DesktopSessionsView> {
         const DesktopSessionTab(id: _draftTabId, title: '新建会话', draft: true),
     ];
 
-    final recentWorkspaces = grouped.keys.take(6).toList(growable: false);
+    final recentWorkspaces = allEntries
+        .map((e) => e.workspace?.trim() ?? '')
+        .where((w) => w.isNotEmpty)
+        .toSet()
+        .take(6)
+        .toList();
+    final showDraft =
+        _draftActive ||
+        (_entry == null && (_page != null || (!_loading && !_failed)));
 
     return Row(
       children: [
@@ -811,333 +830,80 @@ final class _DesktopSessionsViewState extends State<DesktopSessionsView> {
                 onCloseAll: _closeAllTabs,
               ),
               Expanded(
-                child: _draftActive
-                    ? _SessionCreateDraft(
-                        key: ValueKey(_draftWorkspaceSeed),
-                        data: widget.data,
-                        initialWorkspace: _draftWorkspaceSeed,
-                        recentWorkspaces: recentWorkspaces,
-                        onCancel: () => _closeTab(_draftTabId),
-                        onCreate:
-                            (
-                              prompt,
-                              workspace,
-                              modelValue,
-                              permissionMode,
-                            ) async {
-                              final session =
-                                  await desktopSharedApi(
-                                    widget.data,
-                                  ).createSession(
-                                    widget.data.endpoint,
-                                    sessionType: workspace == null
-                                        ? SessionType.assistant
-                                        : SessionType.development,
-                                    prompt: prompt,
-                                    workspacePath: workspace,
-                                    provider: workspace == null
-                                        ? 'codex'
-                                        : modelValue.provider,
-                                    providerConfigId: workspace == null
-                                        ? null
-                                        : modelValue.providerConfigId,
-                                    model: modelValue.model,
-                                    reasoningEffort: modelValue.reasoningEffort,
-                                    serviceTier: modelValue.serviceTier,
-                                    permissionMode: workspace == null
-                                        ? null
-                                        : permissionMode.name,
-                                  );
-                              final created = DesktopData.sessionEntry(session);
-                              if (!mounted) return;
-                              setState(() {
-                                _draftOpen = false;
-                                _draftActive = false;
-                                _entry = created;
-                                _openEntries.removeWhere(
-                                  (item) => item.id == created.id,
-                                );
-                                _openEntries.add(created);
-                              });
-                              unawaited(_load(reset: true));
-                              widget.onSelect(created);
-                            },
-                      )
-                    : _entry == null
-                    ? DesktopDirectoryStatus(
-                        loading: allEntries.isEmpty && _loading,
-                        failed: allEntries.isEmpty && _failed,
-                        empty: '选择一个会话或创建新会话',
-                        action: '新建会话',
-                        onAction: _openNewDraft,
-                        onRetry: () => _load(reset: true),
-                      )
-                    : DesktopConversation(
-                        key: ValueKey('${_entry!.id}-$_quoteNonce'),
-                        section: DesktopSection.sessions,
-                        data: widget.data,
-                        entry: widget.approvals.project(_entry!),
-                        onApprovalChange: widget.approvals.report,
-                        sharedRealtime: widget.approvals.client,
-                        foreground: widget.foreground,
-                        showHeaderDivider: tabs.isEmpty,
-                        onInspect: widget.onInspect,
-                        onOpenProviders: widget.onOpenProviders,
-                        initialSnapshot: _getSnapshot(_entry!.id),
-                        initialDraft: _drafts[_entry!.id],
-                        onSnapshotChanged: _putSnapshot,
-                        onDraftChanged: (sessionId, draft) {
-                          if (draft.isEmpty) {
-                            _drafts.remove(sessionId);
-                          } else {
-                            _drafts[sessionId] = draft;
-                          }
-                        },
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (!showDraft)
+                      _entry == null
+                          ? DesktopDirectoryStatus(
+                              loading: allEntries.isEmpty && _loading,
+                              failed: allEntries.isEmpty && _failed,
+                              empty: '选择一个会话或创建新会话',
+                              action: '新建会话',
+                              onAction: _openNewDraft,
+                              onRetry: () => _load(reset: true),
+                            )
+                          : DesktopConversation(
+                              key: ValueKey('${_entry!.id}-$_quoteNonce'),
+                              section: DesktopSection.sessions,
+                              data: widget.data,
+                              entry: widget.approvals.project(_entry!),
+                              onApprovalChange: widget.approvals.report,
+                              sharedRealtime: widget.approvals.client,
+                              foreground: widget.foreground,
+                              showHeaderDivider: tabs.isEmpty,
+                              onInspect: widget.onInspect,
+                              onOpenProviders: widget.onOpenProviders,
+                              initialSnapshot: _getSnapshot(_entry!.id),
+                              initialDraft: _drafts[_entry!.id],
+                              onSnapshotChanged: _putSnapshot,
+                              onDraftChanged: (sessionId, draft) {
+                                if (draft.isEmpty) {
+                                  _drafts.remove(sessionId);
+                                } else {
+                                  _drafts[sessionId] = draft;
+                                }
+                              },
+                            ),
+                    if (_draftOpen || showDraft)
+                      Visibility(
+                        maintainState: true,
+                        visible: showDraft,
+                        child: SessionCreateDraft(
+                          key: ValueKey(_draftGeneration),
+                          data: widget.data,
+                          active: showDraft && widget.foreground,
+                          initialWorkspace: _draftWorkspaceSeed,
+                          onStartEditing: _draftOpen ? null : _openNewDraft,
+                          recentWorkspaces: recentWorkspaces,
+                          onOpenProviders: widget.onOpenProviders,
+                          onBack: widget.directoryCollapsed
+                              ? widget.onToggleDirectory
+                              : null,
+                          onCreated: (session) {
+                            final created = DesktopData.sessionEntry(session);
+                            setState(() {
+                              _draftOpen = _draftActive = false;
+                              _draftWorkspaceSeed = null;
+                              _draftGeneration++;
+                              if (showDraft) _entry = created;
+                              _openEntries.removeWhere(
+                                (item) => item.id == created.id,
+                              );
+                              _openEntries.add(created);
+                            });
+                            unawaited(_load(reset: true, silent: true));
+                            if (showDraft) widget.onSelect(created);
+                          },
+                        ),
                       ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
       ],
-    );
-  }
-}
-
-/// 内嵌于标签工作区的新建会话草稿页（替代阻塞弹窗）。
-final class _SessionCreateDraft extends StatefulWidget {
-  const _SessionCreateDraft({
-    super.key,
-    required this.data,
-    required this.recentWorkspaces,
-    required this.onCreate,
-    required this.onCancel,
-    this.initialWorkspace,
-  });
-
-  final DesktopData data;
-  final String? initialWorkspace;
-  final List<String> recentWorkspaces;
-  final Future<void> Function(
-    String prompt,
-    String? workspace,
-    DesktopModelPickerValue modelValue,
-    DesktopPermissionMode permissionMode,
-  )
-  onCreate;
-  final VoidCallback onCancel;
-
-  @override
-  State<_SessionCreateDraft> createState() => _SessionCreateDraftState();
-}
-
-class _SessionCreateDraftState extends State<_SessionCreateDraft> {
-  late final TextEditingController _workspace;
-  late String _kind;
-  String _provider = 'codex';
-  String? _providerConfigId;
-  String _model = 'gpt-5.3-codex';
-  String _effort = 'medium';
-  String? _serviceTier;
-  DesktopPermissionMode _permission = DesktopPermissionMode.ask;
-  bool _creating = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _workspace = TextEditingController(text: widget.initialWorkspace ?? '');
-    _kind = (widget.initialWorkspace?.trim().isNotEmpty ?? false)
-        ? 'workspace'
-        : 'daily';
-    unawaited(_hydrateDefaultModel());
-  }
-
-  Future<void> _hydrateDefaultModel() async {
-    try {
-      final catalog = await DesktopModelCatalogCache.fetch(widget.data);
-      if (!mounted || catalog.providers.isEmpty) return;
-      final preferred =
-          catalog.providers.where((p) => p.enabled).firstOrNull ??
-          catalog.providers.first;
-      final model =
-          preferred.defaultModelOption ?? preferred.models.firstOrNull;
-      setState(() {
-        _provider = preferred.provider;
-        _providerConfigId = preferred.providerConfigId;
-        if (model != null && model.id.isNotEmpty) {
-          _model = model.id;
-          if (model.defaultReasoningEffort?.isNotEmpty == true) {
-            _effort = model.defaultReasoningEffort!;
-          } else if (model.supportedReasoningEfforts.isNotEmpty &&
-              !model.supportedReasoningEfforts.contains(_effort)) {
-            _effort = model.supportedReasoningEfforts.first;
-          }
-        }
-      });
-    } catch (_) {}
-  }
-
-  @override
-  void dispose() {
-    _workspace.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pickFolder() async {
-    final folder = await FilePicker.platform.getDirectoryPath();
-    if (folder != null && mounted) {
-      setState(() {
-        _kind = 'workspace';
-        _workspace.text = folder;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = RcodexDesktopTokens.of(context);
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text('新建会话', style: DesktopType.display),
-                  ),
-                  DesktopSegmentedControl<String>(
-                    value: _kind,
-                    onChanged: (next) => setState(() => _kind = next),
-                    options: const [
-                      (value: 'daily', label: '日常助手', icon: null),
-                      (value: 'workspace', label: '研发会话', icon: null),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              if (_kind == 'workspace') ...[
-                DesktopCard(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '工作目录',
-                        style: DesktopType.caption.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _workspace,
-                              decoration: const InputDecoration(
-                                hintText: '输入或选择本地项目目录路径…',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          DesktopButton(
-                            kind: DesktopButtonKind.secondary,
-                            onPressed: _pickFolder,
-                            child: const Text('选择目录…'),
-                          ),
-                        ],
-                      ),
-                      if (widget.recentWorkspaces.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            for (final ws in widget.recentWorkspaces)
-                              DesktopButton(
-                                height: 24,
-                                kind: DesktopButtonKind.secondary,
-                                onPressed: () =>
-                                    setState(() => _workspace.text = ws),
-                                child: Text(
-                                  path.basename(ws).isEmpty
-                                      ? ws
-                                      : path.basename(ws),
-                                  style: DesktopType.caption.copyWith(
-                                    color: tokens.textMuted,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-              ],
-              DesktopComposer(
-                data: widget.data,
-                running: _creating,
-                hintText: _kind == 'workspace'
-                    ? '描述你要在这个工作目录中完成的任务…'
-                    : '输入你想与助手讨论的问题…',
-                provider: _provider,
-                providerConfigId: _providerConfigId,
-                modelLabel: _model,
-                reasoningEffort: _effort,
-                serviceTier: _serviceTier,
-                lockedProvider: _kind == 'daily' ? 'codex' : null,
-                permissionMode: _permission,
-                onModelValueChanged: (next) => setState(() {
-                  _provider = next.provider;
-                  _providerConfigId = next.providerConfigId;
-                  _model = next.model;
-                  if (next.reasoningEffort != null) {
-                    _effort = next.reasoningEffort!;
-                  }
-                  _serviceTier = next.serviceTier;
-                }),
-                onPermissionModeChanged: (mode) =>
-                    setState(() => _permission = mode),
-                onSend: (prompt, _) async {
-                  setState(() => _creating = true);
-                  try {
-                    final ws = _kind == 'workspace'
-                        ? _workspace.text.trim()
-                        : null;
-                    await widget.onCreate(
-                      prompt,
-                      ws == null || ws.isEmpty ? null : ws,
-                      DesktopModelPickerValue(
-                        provider: _provider,
-                        providerConfigId: _providerConfigId,
-                        model: _model,
-                        reasoningEffort: _effort,
-                        serviceTier: _serviceTier,
-                      ),
-                      _permission,
-                    );
-                  } finally {
-                    if (mounted) setState(() => _creating = false);
-                  }
-                },
-              ),
-              const SizedBox(height: 10),
-              Align(
-                alignment: Alignment.centerRight,
-                child: DesktopButton(
-                  onPressed: _creating ? null : widget.onCancel,
-                  child: const Text('取消草稿'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

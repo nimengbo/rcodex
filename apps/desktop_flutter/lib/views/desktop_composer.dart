@@ -32,6 +32,22 @@ enum DesktopPermissionMode {
   final String description;
 }
 
+/// 起手台复用对话的输入、附件、IME 与发送状态，只替换布局。
+typedef DraftComposerParts = ({
+  Widget editor,
+  Widget attach,
+  Widget send,
+  bool hasDraft,
+  bool dragging,
+  bool focused,
+  bool sending,
+});
+
+/// 起手台已展示可操作的错误，不清空本地正文和附件。
+final class DraftSubmitRejected implements Exception {
+  const DraftSubmitRejected();
+}
+
 /// 桌面端聊天输入框（CR-05 / CR-06）：
 /// - 附件缩略图条停靠于输入卡外部正上方（最多 5 个文件，总大小 <= 20 MB）；
 /// - 接入真实 `DesktopModelPickerPopover`，移除硬编码模型清单；
@@ -41,6 +57,8 @@ final class DesktopComposer extends StatefulWidget {
   const DesktopComposer({
     super.key,
     required this.onSend,
+    this.draftBuilder,
+    this.draftFocus,
     this.data,
     this.running = false,
     this.hasDockedTray = false,
@@ -85,6 +103,8 @@ final class DesktopComposer extends StatefulWidget {
     List<PendingSessionAttachmentModel> attachments,
   )
   onSend;
+  final Widget Function(DraftComposerParts parts)? draftBuilder;
+  final FocusNode? draftFocus;
   final DesktopData? data;
   final bool running;
   final bool hasDockedTray;
@@ -144,7 +164,7 @@ final class _DesktopComposerState extends State<DesktopComposer> {
   };
 
   final _input = TextEditingController();
-  final _focus = FocusNode();
+  late final _focus = widget.draftFocus ?? FocusNode();
   var _files = <PendingSessionAttachmentModel>[];
   var _urls = <String>[];
   var _dismissedUrls = <String>{};
@@ -255,6 +275,7 @@ final class _DesktopComposerState extends State<DesktopComposer> {
         regularFiles.add(candidate);
       }
     }
+    if (!mounted || _sending) return;
     if (folderPaths.isNotEmpty) {
       _insertPathsAtCaret(folderPaths);
     }
@@ -264,9 +285,7 @@ final class _DesktopComposerState extends State<DesktopComposer> {
   }
 
   void _insertPathsAtCaret(List<String> paths) {
-    final formatted = paths
-        .map((p) => p.contains(' ') ? '"$p"' : p)
-        .join(' ');
+    final formatted = paths.map((p) => p.contains(' ') ? '"$p"' : p).join(' ');
     final value = _input.value;
     final sel = value.selection.isValid
         ? value.selection
@@ -397,6 +416,8 @@ final class _DesktopComposerState extends State<DesktopComposer> {
         _hasDraft = false;
       });
       _focus.requestFocus();
+    } on DraftSubmitRejected {
+      if (mounted) _focus.requestFocus();
     } on FileSystemException {
       if (mounted) setState(() => _notice = '附件已变更，请移除后重新添加。');
     } catch (_) {
@@ -439,7 +460,8 @@ final class _DesktopComposerState extends State<DesktopComposer> {
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _input.removeListener(_onTextChanged);
-    _focus.dispose();
+    _focus.removeListener(_onFocusChanged);
+    if (widget.draftFocus == null) _focus.dispose();
     _input.dispose();
     super.dispose();
   }
@@ -456,12 +478,121 @@ final class _DesktopComposerState extends State<DesktopComposer> {
       serviceTier: widget.serviceTier,
     );
 
+    final draft = widget.draftBuilder;
+    final editor = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: draft == null ? 44 : 78,
+            maxHeight: draft == null ? 144 : 210,
+          ),
+          child: Focus(
+            onKeyEvent: _onInputKey,
+            child: TextField(
+              key: const ValueKey('message-input'),
+              controller: _input,
+              focusNode: _focus,
+              readOnly: _sending,
+              minLines: 1,
+              maxLines: draft == null ? 6 : 9,
+              maxLength: 16000,
+              style: DesktopType.body.copyWith(
+                fontSize: 14,
+                height: draft == null ? 1.45 : 1.56,
+              ),
+              buildCounter:
+                  (
+                    _, {
+                    required currentLength,
+                    required isFocused,
+                    maxLength,
+                  }) => null,
+              decoration: InputDecoration(
+                isDense: true,
+                filled: false,
+                hintText: _dragging ? '松开以添加文件或插入目录路径' : widget.hintText,
+                hintStyle: DesktopType.body.copyWith(
+                  fontSize: 14,
+                  height: draft == null ? 1.45 : 1.56,
+                  color: tokens.textMuted,
+                ),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
+                contentPadding: draft != null
+                    ? const EdgeInsets.fromLTRB(15, 13, 15, 6)
+                    : const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              ),
+            ),
+          ),
+        ),
+        if (_urls.isNotEmpty)
+          ComposerUrlStrip(
+            urls: _urls,
+            dismissedUrls: _dismissedUrls,
+            onDismiss: (url) => setState(() {
+              _dismissedUrls = {..._dismissedUrls, url};
+            }),
+            onOpenUrl: (uri) =>
+                launchUrl(uri, mode: LaunchMode.externalApplication),
+          ),
+        if (_notice != null)
+          Padding(
+            padding: const EdgeInsets.all(4),
+            child: Text(
+              _notice!,
+              style: DesktopType.caption.copyWith(
+                color: tokens.semantic(DesktopTone.warning).foreground,
+              ),
+            ),
+          ),
+      ],
+    );
+    final attach = Tooltip(
+      message: '添加附件 (最多 $_maxFiles 个)',
+      child: InkWell(
+        onTap: _sending || _checkingFiles ? null : _pickFiles,
+        borderRadius: BorderRadius.circular(draft == null ? 6 : 12),
+        child: SizedBox(
+          width: 24,
+          height: 24,
+          child: Center(
+            child: DesktopIcon(
+              DesktopGlyph.paperclip,
+              size: draft == null ? 12 : 14,
+              color: tokens.textMuted,
+            ),
+          ),
+        ),
+      ),
+    );
+    final send = DesktopComposerActionCluster(
+      busy: widget.running,
+      hasDraft: _hasDraft,
+      sending: _sending,
+      canSend: _hasDraft && !_checkingFiles,
+      sendButtonKey: const ValueKey('send-button'),
+      interruptButtonKey: const ValueKey('interrupt-send-button'),
+      interruptLabel: '打断并发送',
+      sendTooltip: widget.running && _hasDraft ? '中途引导发送' : '发送 (Enter)',
+      stopTooltip: '停止执行',
+      onStop: widget.onInterrupt,
+      onInterruptAndSend: widget.onInterruptAndSend != null
+          ? () => _send(interruptFirst: true)
+          : null,
+      onSend: () => _send(),
+    );
+
     return DropTarget(
       onDragEntered: (_) {
         if (!_sending) setState(() => _dragging = true);
       },
       onDragExited: (_) => setState(() => _dragging = false),
       onDragDone: (details) {
+        if (_sending) return;
         setState(() => _dragging = false);
         unawaited(_handleDroppedPaths(details.files.map((file) => file.path)));
       },
@@ -528,189 +659,95 @@ final class _DesktopComposerState extends State<DesktopComposer> {
                 ],
               ),
             ),
-          DesktopComposerShell(
-            busy: widget.running,
-            focused: _focused,
-            dragging: _dragging,
-            dockJoined: widget.dockedTray == null && widget.hasDockedTray,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (widget.dockedTray != null) ...[
-                  widget.dockedTray!,
-                  Divider(height: 1, thickness: 1, color: tokens.borderSubtle),
-                ],
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        minHeight: 44,
-                        maxHeight: 144,
-                      ),
-                      child: Focus(
-                        onKeyEvent: _onInputKey,
-                        child: TextField(
-                          key: const ValueKey('message-input'),
-                          controller: _input,
-                          focusNode: _focus,
-                          readOnly: _sending,
-                          minLines: 1,
-                          maxLines: 6,
-                          maxLength: 16000,
-                          style: DesktopType.body.copyWith(
-                            fontSize: 14,
-                            height: 1.45,
-                          ),
-                          buildCounter:
-                              (
-                                _, {
-                                required currentLength,
-                                required isFocused,
-                                maxLength,
-                              }) => null,
-                          decoration: InputDecoration(
-                            isDense: true,
-                            filled: false,
-                            hintText: _dragging
-                                ? '松开以添加文件或插入目录路径'
-                                : widget.hintText,
-                            hintStyle: DesktopType.body.copyWith(
-                              fontSize: 14,
-                              height: 1.45,
-                              color: tokens.textMuted,
-                            ),
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            disabledBorder: InputBorder.none,
-                            contentPadding: const EdgeInsets.fromLTRB(
-                              16,
-                              12,
-                              16,
-                              4,
-                            ),
-                          ),
-                        ),
-                      ),
+          if (draft != null)
+            draft((
+              editor: editor,
+              attach: attach,
+              send: send,
+              hasDraft: _hasDraft,
+              sending: _sending,
+              dragging: _dragging,
+              focused: _focused,
+            ))
+          else
+            DesktopComposerShell(
+              busy: widget.running,
+              focused: _focused,
+              dragging: _dragging,
+              dockJoined: widget.dockedTray == null && widget.hasDockedTray,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (widget.dockedTray != null) ...[
+                    widget.dockedTray!,
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: tokens.borderSubtle,
                     ),
-                  if (_urls.isNotEmpty)
-                    ComposerUrlStrip(
-                      urls: _urls,
-                      dismissedUrls: _dismissedUrls,
-                      onDismiss: (url) => setState(() {
-                        _dismissedUrls = {..._dismissedUrls, url};
-                      }),
-                      onOpenUrl: (uri) => launchUrl(
-                        uri,
-                        mode: LaunchMode.externalApplication,
-                      ),
-                    ),
-                  if (_notice != null)
-                    Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: Text(
-                        _notice!,
-                        style: DesktopType.caption.copyWith(
-                          color: tokens.semantic(DesktopTone.warning).foreground,
-                        ),
-                      ),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-                    child: Row(
-                      children: [
-                        Tooltip(
-                          message: '添加附件 (最多 $_maxFiles 个)',
-                          child: InkWell(
-                            onTap: _sending || _checkingFiles
-                                ? null
-                                : _pickFiles,
-                            borderRadius: BorderRadius.circular(6),
-                            child: SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: Center(
-                                child: DesktopIcon(
-                                  DesktopGlyph.paperclip,
-                                  size: 12,
-                                  color: tokens.textMuted,
-                                ),
+                  ],
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      editor,
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                        child: Row(
+                          children: [
+                            attach,
+                            if (widget.showModelPicker ??
+                                widget.showSessionControls) ...[
+                              const SizedBox(width: 4),
+                              DesktopModelPickerPopover(
+                                data: widget.data,
+                                value: pickerValue,
+                                lockedProvider: widget.lockedProvider,
+                                lockedProviderConfigId:
+                                    widget.lockedProviderConfigId,
+                                disabled:
+                                    widget.onModelChanged == null &&
+                                    widget.onModelValueChanged == null,
+                                onChanged: (next) {
+                                  widget.onModelValueChanged?.call(next);
+                                  widget.onModelChanged?.call(
+                                    next.model,
+                                    next.reasoningEffort ??
+                                        widget.reasoningEffort,
+                                  );
+                                },
                               ),
-                            ),
-                          ),
+                            ],
+                            if (widget.showPermissionPicker ??
+                                widget.showSessionControls) ...[
+                              const SizedBox(width: 4),
+                              _PermissionPickerTrigger(
+                                mode: widget.permissionMode,
+                                onChanged: widget.onPermissionModeChanged,
+                              ),
+                            ],
+                            const SizedBox(width: 4),
+                            const PluginComposerToolbarTriggers(),
+                            const Spacer(),
+                            if (widget.showSessionControls &&
+                                widget.contextPercent > 0) ...[
+                              _ContextUsageRing(
+                                percent: widget.contextPercent,
+                                tooltip: widget.contextTokensLabel ?? '上下文占用',
+                                usedTokens: widget.contextUsedTokens,
+                                windowTokens: widget.contextWindowTokens,
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            send,
+                          ],
                         ),
-                        if (widget.showModelPicker ??
-                            widget.showSessionControls) ...[
-                          const SizedBox(width: 4),
-                          DesktopModelPickerPopover(
-                            data: widget.data,
-                            value: pickerValue,
-                            lockedProvider: widget.lockedProvider,
-                            lockedProviderConfigId:
-                                widget.lockedProviderConfigId,
-                            disabled:
-                                widget.onModelChanged == null &&
-                                widget.onModelValueChanged == null,
-                            onChanged: (next) {
-                              widget.onModelValueChanged?.call(next);
-                              widget.onModelChanged?.call(
-                                next.model,
-                                next.reasoningEffort ?? widget.reasoningEffort,
-                              );
-                            },
-                          ),
-                        ],
-                        if (widget.showPermissionPicker ??
-                            widget.showSessionControls) ...[
-                          const SizedBox(width: 4),
-                          _PermissionPickerTrigger(
-                            mode: widget.permissionMode,
-                            onChanged: widget.onPermissionModeChanged,
-                          ),
-                        ],
-                        const SizedBox(width: 4),
-                        const PluginComposerToolbarTriggers(),
-                        const Spacer(),
-                        if (widget.showSessionControls &&
-                            widget.contextPercent > 0) ...[
-                          _ContextUsageRing(
-                            percent: widget.contextPercent,
-                            tooltip: widget.contextTokensLabel ?? '上下文占用',
-                            usedTokens: widget.contextUsedTokens,
-                            windowTokens: widget.contextWindowTokens,
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                        DesktopComposerActionCluster(
-                          busy: widget.running,
-                          hasDraft: _hasDraft,
-                          sending: _sending,
-                          canSend: _hasDraft && !_checkingFiles,
-                          sendButtonKey: const ValueKey('send-button'),
-                          interruptButtonKey: const ValueKey(
-                            'interrupt-send-button',
-                          ),
-                          interruptLabel: '打断并发送',
-                          sendTooltip: widget.running && _hasDraft
-                              ? '中途引导发送'
-                              : '发送 (Enter)',
-                          stopTooltip: '停止执行',
-                          onStop: widget.onInterrupt,
-                          onInterruptAndSend: widget.onInterruptAndSend != null
-                              ? () => _send(interruptFirst: true)
-                              : null,
-                          onSend: () => _send(),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-                ],
-              ),
-          ),
+            ),
         ],
       ),
     );

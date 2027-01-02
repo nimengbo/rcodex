@@ -5,6 +5,7 @@ import 'package:rcodex_protocol/models/runtime_model_catalog.dart';
 import 'package:rcodex_ui_kit/rcodex_ui_kit.dart';
 
 import '../gateway/desktop_data.dart';
+import 'sessions/session_draft_popover.dart';
 
 /// 模型选择器选中值（CR-05）。
 @immutable
@@ -72,7 +73,7 @@ final class DesktopModelCatalogCache {
   static void clear() => _cache.clear();
 }
 
-enum DesktopModelPickerTriggerVariant { ghost, outline, field }
+enum DesktopModelPickerTriggerVariant { ghost, outline, field, launcherPill }
 
 /// 真实 Gateway 模型选择器 Popover（CR-05）：
 /// - 从 `GET /models` 拉取服务商与模型目录（无硬编码列表）；
@@ -92,6 +93,8 @@ final class DesktopModelPickerPopover extends StatefulWidget {
     this.placeholder,
     this.triggerVariant = DesktopModelPickerTriggerVariant.ghost,
     this.inlineRuntimeControls = false,
+    this.draftCatalog,
+    this.onDismiss,
   });
 
   final DesktopData? data;
@@ -106,6 +109,8 @@ final class DesktopModelPickerPopover extends StatefulWidget {
   final String? placeholder;
   final DesktopModelPickerTriggerVariant triggerVariant;
   final bool inlineRuntimeControls;
+  final RuntimeModelCatalogModel? draftCatalog;
+  final VoidCallback? onDismiss;
 
   @override
   State<DesktopModelPickerPopover> createState() =>
@@ -175,7 +180,8 @@ final class _DesktopModelPickerPopoverState
   >
   _scopedProviders() {
     final providers =
-        (_catalog?.providers ?? const <RuntimeModelProviderModel>[])
+        ((widget.draftCatalog ?? _catalog)?.providers ??
+                const <RuntimeModelProviderModel>[])
             .where((p) => p.enabled)
             .toList(growable: false);
     var scoped = providers;
@@ -244,9 +250,10 @@ final class _DesktopModelPickerPopoverState
       ? provider.providerConfigId == widget.value.providerConfigId
       : provider.provider == widget.value.provider;
 
-  RuntimeModelProviderModel? get _activeProvider => _catalog?.providers
-      .where((provider) => provider.enabled && _matchesProvider(provider))
-      .firstOrNull;
+  RuntimeModelProviderModel? get _activeProvider =>
+      (widget.draftCatalog ?? _catalog)?.providers
+          .where((provider) => provider.enabled && _matchesProvider(provider))
+          .firstOrNull;
 
   Widget _runtimeControls(VoidCallback refreshLocal) {
     final tokens = RcodexDesktopTokens.of(context);
@@ -354,6 +361,99 @@ final class _DesktopModelPickerPopoverState
         : widget.value.model.trim().isEmpty
         ? '默认模型'
         : widget.value.model.trim();
+
+    if (widget.triggerVariant ==
+        DesktopModelPickerTriggerVariant.launcherPill) {
+      final option = _activeProvider?.models
+          .where((m) => m.id == widget.value.model)
+          .firstOrNull;
+      final label = option?.label.isNotEmpty == true
+          ? option!.label
+          : displayModel;
+      return SessionDraftPopover(
+        width: 336,
+        onClose: widget.onDismiss,
+        panel: (close) => _buildPopoverBody(context, close),
+        trigger: (open) => LayoutBuilder(
+          builder: (context, box) {
+            final compact = box.maxWidth < 190;
+            final tint = tokens.dark ? Colors.white : tokens.textPrimary;
+            return Material(
+              color: tint.withValues(alpha: tokens.dark ? .05 : .045),
+              borderRadius: BorderRadius.circular(9),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                hoverColor: tint.withValues(alpha: .03),
+                onTap: widget.disabled
+                    ? null
+                    : () {
+                        _query = '';
+                        final groups = _scopedProviders();
+                        _expandedKey =
+                            groups
+                                .where((g) => _matchesProvider(g.provider))
+                                .firstOrNull
+                                ?.key ??
+                            groups.firstOrNull?.key;
+                        open();
+                      },
+                child: Container(
+                  height: 30,
+                  constraints: const BoxConstraints(maxWidth: 280),
+                  padding: const EdgeInsets.only(left: 8, right: 10),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (box.maxWidth >= 60) ...[
+                        DesktopModelBrandIcon(
+                          modelId: widget.value.model,
+                          provider: widget.value.provider,
+                          size: 14,
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: DesktopType.caption.copyWith(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      if (!compact && effortLabel != null)
+                        Text(
+                          ' · $effortLabel',
+                          style: DesktopType.micro.copyWith(
+                            fontSize: 11,
+                            color: tokens.textMuted,
+                          ),
+                        ),
+                      if (!compact && isFast)
+                        DesktopIcon(
+                          DesktopGlyph.zap,
+                          size: 12,
+                          color: tokens.brandDot,
+                        ),
+                      if (box.maxWidth >= 40) ...[
+                        const SizedBox(width: 6),
+                        DesktopIcon(
+                          DesktopGlyph.chevron,
+                          size: 12,
+                          color: tokens.textMuted,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    }
 
     final popover = DesktopPopover(
       width: 336,
@@ -520,18 +620,21 @@ final class _DesktopModelPickerPopoverState
                     child: SizedBox(
                       height: 30,
                       child: TextField(
+                        autofocus: widget.draftCatalog != null,
                         onChanged: (text) {
                           _query = text;
                           refreshLocal();
                         },
                         style: DesktopType.caption,
-                        decoration: const InputDecoration(
-                          hintText: '搜索模型或服务商…',
-                          prefixIcon: Padding(
+                        decoration: InputDecoration(
+                          hintText: widget.draftCatalog != null
+                              ? '搜索模型或模型源…'
+                              : '搜索模型或服务商…',
+                          prefixIcon: const Padding(
                             padding: EdgeInsets.only(left: 8, right: 6),
                             child: DesktopIcon(DesktopGlyph.search, size: 13),
                           ),
-                          prefixIconConstraints: BoxConstraints(
+                          prefixIconConstraints: const BoxConstraints(
                             minWidth: 26,
                             minHeight: 26,
                           ),
@@ -613,6 +716,8 @@ final class _DesktopModelPickerPopoverState
                                   provider: group.provider.provider,
                                   providerLabel: group.provider.label,
                                   selected:
+                                      (widget.draftCatalog == null ||
+                                          _matchesProvider(group.provider)) &&
                                       model.id == widget.value.model &&
                                       (group.provider.providerConfigId ==
                                               null ||

@@ -1850,7 +1850,11 @@ final class _DesktopConversationState extends State<DesktopConversation> {
           ),
         if (_entry.canSend)
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
+            padding: widget.section != DesktopSection.sessions
+                ? const EdgeInsets.fromLTRB(20, 6, 20, 14)
+                : MediaQuery.sizeOf(context).width < 768
+                ? const EdgeInsets.fromLTRB(12, 6, 12, 12)
+                : const EdgeInsets.fromLTRB(20, 6, 20, 18),
             child: Center(
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: maximum),
