@@ -488,6 +488,30 @@ export function OfficialCodexAccountPanel({ provider }: { provider: ProviderConf
     }
   }
 
+  async function handlePriority(accountId: string, value: string) {
+    if (anyBusy || disabled) return
+    setBusy(true)
+    try {
+      const { priority } = await platformApi.setCodexAccountPriority(
+        provider.id, accountId, value === "" ? null : Number(value)
+      )
+      setAccount((prev) => prev?.accounts ? {
+        ...prev,
+        accounts: prev.accounts.map((slot) =>
+          slot.id === accountId ? { ...slot, priority: priority ?? undefined } : slot
+        ),
+      } : prev)
+    } catch (err) {
+      toast.add({
+        title: isEnglish ? "Could not save failover priority" : "保存切号优先级失败",
+        description: err instanceof Error ? err.message : undefined,
+        type: "error",
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function handleSwitchAccount(accountId: string) {
     if (busy || disabled || switchingAccountId) return
     setSwitchingAccountId(accountId)
@@ -878,6 +902,23 @@ export function OfficialCodexAccountPanel({ provider }: { provider: ProviderConf
                     {checkedAgo && <span data-i18n-ignore="true">{checkedAgo}</span>}
                   </div>
                   <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
+                    <label className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                      {isEnglish ? "Failover" : "切号优先级"}
+                      <select
+                        aria-label={isEnglish ? `${displayLabel} failover priority` : `${displayLabel} 切号优先级`}
+                        className="h-7 cursor-pointer rounded-md bg-background px-1.5 text-foreground disabled:opacity-50"
+                        disabled={anyBusy || disabled}
+                        value={acc.priority ?? ""}
+                        onChange={(event) => void handlePriority(acc.id, event.target.value)}
+                      >
+                        <option value="0">{isEnglish ? "First" : "优先"}</option>
+                        <option value="">{isEnglish ? "Normal" : "默认"}</option>
+                        {acc.priority !== undefined && acc.priority !== 0 && acc.priority !== 1000 && (
+                          <option value={acc.priority}>{acc.priority}</option>
+                        )}
+                        <option value="1000">{isEnglish ? "Last" : "置底"}</option>
+                      </select>
+                    </label>
                     {accLoggedIn && <QuotaAccountRefresh item={quotaItem} {...quota} />}
                     {!isActive && accLoggedIn && (
                       <Button

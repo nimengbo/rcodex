@@ -1,3 +1,4 @@
+import { isAccountPriority } from "./account-failover-coordinator.js";
 import { CodexAppServerTransientError } from "./codex-app-server-client.js";
 import type {
   CodexOfficialAccountState,
@@ -17,6 +18,7 @@ interface CodexOfficialAccountHandler {
   getStatus(providerId: string): Promise<CodexOfficialAccountState>;
   startLogin(providerId: string, options?: StartCodexOfficialLoginOptions): Promise<CodexOfficialPendingLogin>;
   cancelLogin(providerId: string, loginId: string): Promise<void>;
+  setAccountPriority?(accountId: string, priority: number | null): void;
   setAccountLabel(label: string, accountId?: string): { accountId: string; accountLabel?: string };
   switchAccount(providerId: string, accountId: string): Promise<CodexOfficialAccountState>;
   removeAccount(providerId: string, accountId: string): Promise<CodexOfficialAccountState>;
@@ -102,6 +104,12 @@ const OFFICIAL_CODEX_ERRORS: Array<{
     message: "登录模式无效，仅支持 active、current 或 new。",
   },
   {
+    pattern: /codex_account_persist_failed/,
+    statusCode: 500,
+    error: "codex_account_persist_failed",
+    message: "无法保存账号设置，请检查数据目录的写入权限和可用空间。",
+  },
+  {
     pattern: /codex_account_label_invalid/,
     statusCode: 400,
     error: "codex_account_label_invalid",
@@ -156,7 +164,7 @@ export async function handleOfficialCodexAccountRoute(input: {
   accountService?: CodexOfficialAccountHandler;
 }): Promise<{ statusCode: number; body: Record<string, unknown> } | undefined> {
   const match = input.pathname.match(
-    /^\/providers\/([^/]+)\/codex-account(?:\/(login|cancel|logout|label|switch|remove|auto-failover|clear-cooldown))?$/,
+    /^\/providers\/([^/]+)\/codex-account(?:\/(login|cancel|logout|label|priority|switch|remove|auto-failover|clear-cooldown))?$/,
   );
   if (!match) return undefined;
   let id: string;
@@ -242,6 +250,21 @@ export async function handleOfficialCodexAccountRoute(input: {
       if (!parsedId.ok) throw new Error("codex_account_id_invalid");
       const result = accountService.setAccountLabel(raw, parsedId.accountId);
       return { statusCode: 200, body: { ok: true, ...result } };
+    }
+
+    if (action === "priority") {
+      if (!accountService?.setAccountPriority) {
+        return { statusCode: 501, body: { error: "codex_multi_account_unsupported" } };
+      }
+      const body = await input.readBody?.() as { accountId?: unknown; priority?: unknown } | undefined;
+      const accountId = parseRequiredAccountId(body?.accountId);
+      if (!accountId) throw new Error("codex_account_id_invalid");
+      const priority = body?.priority;
+      if (priority !== null && !isAccountPriority(priority)) {
+        return { statusCode: 400, body: { error: "codex_account_priority_invalid", message: "优先级应为 0 到 1000 的整数，或传 null 恢复默认。" } };
+      }
+      accountService.setAccountPriority(accountId, priority);
+      return { statusCode: 200, body: { ok: true, accountId, priority } };
     }
 
     if (action === "switch") {

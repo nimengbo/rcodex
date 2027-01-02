@@ -423,11 +423,19 @@ export class SessionContinueController {
     const sessionType = sessionTypeOf(session);
 
     // 账号隔离的原生线程不能跨账号 resume。改走新线程并保留原始用户输入和附件。
-    const targetAccount = !session.internalOrigin && !input.internalOrigin && (!providerConfig || providerConfig.type === "codex")
-      ? await this.ctx.accountFailover?.coordinator.ensureHealthyActiveAccount({
-          runtime: "codex", providerConfigId: session.providerConfigId, accountId: session.codexAccountId,
+    const coordinator = this.ctx.accountFailover?.coordinator;
+    const official = !providerConfig || providerConfig.type === "codex";
+    const origin = session.internalOrigin ?? input.internalOrigin;
+    const manual = official && (!origin || origin === "botgroup" || origin === "taskbot")
+      ? coordinator?.getCodexManualSwitch?.(session.providerConfigId, session) : undefined;
+    // 群成员和智能体在上层已做额度预检。手动选择不依赖自动切号开关。
+    const preflight = official && !origin
+      ? await coordinator?.ensureHealthyActiveAccount({
+          runtime: "codex", providerConfigId: session.providerConfigId, accountId: manual?.accountId ?? session.codexAccountId,
           model: input.runtimeConfig?.model ?? session.modelOverride,
         }) : undefined;
+    const selected = preflight ?? manual?.accountId;
+    const targetAccount = selected !== session.codexAccountId ? selected : undefined;
     operation?.assertActive();
     const freshHandoff = !!targetAccount || (session.handoffPending === true && !session.providerSessionId);
     let providerSessionId = freshHandoff ? "" : getProviderSessionId(session);
@@ -529,6 +537,7 @@ export class SessionContinueController {
         }
         this.ctx.sessionStore.updateSession(session.id, (current) => ({
           ...current, providerSessionId,
+          ...(manual && targetAccount === manual.accountId ? { codexAccountSwitchRev: manual.revision } : {}),
           ...(targetAccount ? { codexAccountId: targetAccount,
             pastProviderSessionIds: [...new Set([...(current.pastProviderSessionIds ?? []), ...(previousProviderSessionId ? [previousProviderSessionId] : [])])] } : {}),
         }));

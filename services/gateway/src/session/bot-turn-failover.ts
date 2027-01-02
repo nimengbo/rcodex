@@ -27,10 +27,13 @@ export interface BotTurnFailoverBridge {
 
 export async function preflightBotAccount(bridge: BotTurnFailoverBridge,
   provider: SessionProvider, providerType: string | undefined, providerConfigId?: string, model?: string,
-  session?: Pick<RemoteSession, "codexAccountId" | "antigravityAccountId">) {
+  session?: Pick<RemoteSession, "codexAccountId" | "codexAccountSwitchRev" | "antigravityAccountId">) {
   if ((provider !== "codex" && provider !== "antigravity") || (providerType && providerType !== provider)) return;
+  // 预检目标槽位的额度，手动换线程交给 continueSession，避免误报限流并重建整个群成员会话。
+  const manual = provider === "codex" && session
+    ? bridge.coordinator.getCodexManualSwitch?.(providerConfigId, session) : undefined;
   return bridge.coordinator.ensureHealthyActiveAccount({ runtime: provider, providerConfigId, model,
-    accountId: provider === "codex" ? session?.codexAccountId : session?.antigravityAccountId });
+    accountId: provider === "codex" ? manual?.accountId ?? session?.codexAccountId : session?.antigravityAccountId });
 }
 
 export type BotTurnFailoverDecision =

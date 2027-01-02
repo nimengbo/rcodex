@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   buildFailoverPolicyKey,
+  isAccountPriority,
   type AccountCooldownView,
   type AccountFailoverCoordinator,
   type FailoverAccountCandidate,
@@ -49,6 +50,7 @@ export function parseCodexIdTokenSubscriptionActiveUntil(idToken: unknown): stri
 
 export interface CodexOfficialAccountSlot {
   id: string;
+  priority?: number;
   label?: string;
   accountLabel?: string;
   email?: string;
@@ -96,6 +98,7 @@ export interface StartCodexOfficialLoginOptions {
 
 export interface CodexOfficialAccountSlotMeta {
   id: string;
+  priority?: number;
   label?: string;
   email?: string;
   planType?: string;
@@ -110,6 +113,7 @@ export interface CodexOfficialAccountSlotMeta {
 interface CodexOfficialAccountMetadataV1 {
   version: 1;
   activeAccountId: string;
+  manualSwitchRevision?: string;
   accounts: CodexOfficialAccountSlotMeta[];
   updatedAt: string;
 }
@@ -154,6 +158,7 @@ export interface CodexOfficialAccountServiceOptions {
 export class CodexOfficialAccountService {
   private accounts: CodexOfficialAccountSlotMeta[] = [];
   private activeAccountId = DEFAULT_ACCOUNT_ID;
+  private manualSwitchRevision?: string;
   private readonly pendingByProvider = new Map<string, PendingCodexLoginSession>();
   private readonly subscriptionCache = new Map<string, { mtimeMs: number; value?: string }>();
   private readonly unsubscribeNotification?: () => void;
@@ -237,6 +242,10 @@ export class CodexOfficialAccountService {
     return this.activeAccountId;
   }
 
+  getManualSwitchRevision(): string | undefined {
+    return this.findSlot(this.activeAccountId)?.hasCredentials ? this.manualSwitchRevision : undefined;
+  }
+
   /** 绑定切号协调器与只读额度缓存读取器（用于打破启动期循环依赖）。 */
   setFailoverSupport(support: {
     coordinator?: AccountFailoverCoordinator;
@@ -271,6 +280,7 @@ export class CodexOfficialAccountService {
         ...(slot.label ? { label: slot.label } : slot.email ? { label: slot.email } : {}),
         hasCredentials: slot.hasCredentials,
         loggedIn: slot.hasCredentials,
+        ...(slot.priority !== undefined ? { priority: slot.priority } : {}),
         ...(slot.lastUsedAt ? { lastUsedAt: slot.lastUsedAt } : {}),
         ...(cachedRemainingPercent !== undefined ? { cachedRemainingPercent } : {}),
       };
@@ -285,6 +295,7 @@ export class CodexOfficialAccountService {
       throw new Error("codex_account_not_found");
     }
     const changed = this.activeAccountId !== target.id;
+    if (changed) this.manualSwitchRevision = undefined;
     this.activeAccountId = target.id;
     const nowIso = new Date(this.now()).toISOString();
     target.lastUsedAt = nowIso;
@@ -537,6 +548,17 @@ export class CodexOfficialAccountService {
     };
   }
 
+  setAccountPriority(rawAccountId: string, priority: number | null): void {
+    if (this.stopped) throw new Error("codex_account_closed");
+    if (priority !== null && !isAccountPriority(priority)) throw new Error("codex_account_priority_invalid");
+    const slot = this.findSlot(normalizeAccountId(rawAccountId));
+    if (!slot) throw new Error("codex_account_not_found");
+    const updated = { ...slot, updatedAt: new Date(this.now()).toISOString() };
+    if (priority === null) delete updated.priority;
+    else updated.priority = priority;
+    this.commitAccountChange(slot, updated);
+  }
+
   async switchAccount(providerId: string, rawAccountId: string): Promise<CodexOfficialAccountState> {
     if (this.stopped) throw new Error("codex_account_closed");
     this.ensureDefaultSlot();
@@ -552,11 +574,8 @@ export class CodexOfficialAccountService {
     }
 
     const changed = this.activeAccountId !== target.id;
-    this.activeAccountId = target.id;
     const nowIso = new Date(this.now()).toISOString();
-    target.lastUsedAt = nowIso;
-    target.updatedAt = nowIso;
-    this.persistMetadata();
+    this.commitAccountChange(target, { ...target, lastUsedAt: nowIso, updatedAt: nowIso }, changed);
     this.failoverCoordinator?.clearCooldown("codex", providerId, target.id);
 
     if (changed) {
@@ -582,6 +601,7 @@ export class CodexOfficialAccountService {
       codexAccountId: targetId,
     });
 
+    if (targetId === this.activeAccountId) this.manualSwitchRevision = undefined;
     target.hasCredentials = false;
     target.email = undefined;
     target.planType = undefined;
@@ -621,6 +641,7 @@ export class CodexOfficialAccountService {
     const wasActive = target.id === this.activeAccountId;
     this.accounts.splice(index, 1);
     if (wasActive) {
+      this.manualSwitchRevision = undefined;
       this.activeAccountId = DEFAULT_ACCOUNT_ID;
       this.options.onAuthChanged?.("switch");
     }
@@ -681,6 +702,7 @@ export class CodexOfficialAccountService {
         existing.lastUsedAt = nowIso;
         existing.updatedAt = nowIso;
       }
+      if (this.activeAccountId !== existing.id) this.manualSwitchRevision = undefined;
       this.activeAccountId = existing.id;
     } else {
       const slot = this.findSlot(pending.accountId) ?? this.ensureDefaultSlot();
@@ -732,6 +754,7 @@ export class CodexOfficialAccountService {
         hasCredentials: loggedIn,
         createdAt: slot.createdAt,
         updatedAt: slot.updatedAt,
+        ...(slot.priority !== undefined ? { priority: slot.priority } : {}),
         ...(slot.lastUsedAt ? { lastUsedAt: slot.lastUsedAt } : {}),
         ...(cooldown ? { cooldown } : {}),
       };
@@ -846,6 +869,7 @@ export class CodexOfficialAccountService {
           const safeType = sanitizeText(item.accountType, 64);
           loaded.push({
             id,
+            ...(isAccountPriority(item.priority) ? { priority: item.priority } : {}),
             ...(safeLabel ? { label: safeLabel } : {}),
             ...(safeEmail ? { email: safeEmail } : {}),
             ...(safePlan ? { planType: safePlan } : {}),
@@ -865,6 +889,10 @@ export class CodexOfficialAccountService {
         this.accounts = loaded;
         const requestedActive = typeof parsed.activeAccountId === "string" ? parsed.activeAccountId.trim() : "";
         this.activeAccountId = this.findSlot(requestedActive) ? requestedActive : DEFAULT_ACCOUNT_ID;
+        if (requestedActive === this.activeAccountId && typeof parsed.manualSwitchRevision === "string"
+          && /^[a-f0-9-]{36}$/.test(parsed.manualSwitchRevision)) {
+          this.manualSwitchRevision = parsed.manualSwitchRevision;
+        }
         return;
       }
     } catch {
@@ -874,13 +902,31 @@ export class CodexOfficialAccountService {
     this.activeAccountId = DEFAULT_ACCOUNT_ID;
   }
 
-  private persistMetadata(): void {
+  /** 显式设置须先完成原子落盘，写入失败时内存与原有会话绑定均保持不变。 */
+  private commitAccountChange(slot: CodexOfficialAccountSlotMeta, updated: CodexOfficialAccountSlotMeta, activate = false): void {
+    if (!this.accounts.includes(slot)) throw new Error("codex_account_not_found");
+    const next = {
+      activeAccountId: activate ? slot.id : this.activeAccountId,
+      manualSwitchRevision: activate ? randomUUID() : this.manualSwitchRevision,
+      accounts: this.accounts.map(item => item === slot ? updated : item),
+    };
+    this.persistMetadata(next);
+    this.activeAccountId = next.activeAccountId;
+    this.manualSwitchRevision = next.manualSwitchRevision;
+    // 登录、登出等异步操作可能仍持有槽位引用。
+    Object.assign(slot, updated);
+    if (updated.priority === undefined) delete slot.priority;
+  }
+
+  private persistMetadata(change?: Pick<CodexOfficialAccountMetadataV1, "accounts" | "activeAccountId" | "manualSwitchRevision">): void {
     const filePath = this.options.metadataFilePath;
     if (!filePath) return;
     const payload: CodexOfficialAccountMetadataV1 = {
       version: 1,
       activeAccountId: this.activeAccountId,
+      manualSwitchRevision: this.manualSwitchRevision,
       accounts: this.accounts,
+      ...change,
       updatedAt: new Date(this.now()).toISOString(),
     };
     const tempPath = `${filePath}.tmp-${process.pid}-${randomUUID().slice(0, 8)}`;
@@ -890,6 +936,7 @@ export class CodexOfficialAccountService {
       fs.renameSync(tempPath, filePath);
     } catch {
       try { fs.rmSync(tempPath, { force: true }); } catch { /* ignore */ }
+      if (change) throw new Error("codex_account_persist_failed");
     }
   }
 

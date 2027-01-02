@@ -269,6 +269,7 @@ class _OfficialCodexAccountPanelState extends State<OfficialCodexAccountPanel> {
     final isActive = item['isActive'] == true;
     final loggedIn = item['loggedIn'] == true;
     final editing = _editingAccountId == id;
+    final priority = item['priority'] is int ? item['priority'] as int : null;
 
     return DesktopCard(
       padding: const EdgeInsets.all(12),
@@ -370,6 +371,48 @@ class _OfficialCodexAccountPanelState extends State<OfficialCodexAccountPanel> {
                           setState(() => _editingAccountId = id);
                         },
                   child: const Text('编辑备注'),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('切号优先级', style: TextStyle(fontSize: 12)),
+                    const SizedBox(width: 6),
+                    DropdownButton<String>(
+                      isDense: true,
+                      value: priority?.toString() ?? '',
+                      items: [
+                        const DropdownMenuItem(value: '0', child: Text('优先')),
+                        const DropdownMenuItem(value: '', child: Text('默认')),
+                        if (priority != null &&
+                            priority != 0 &&
+                            priority != 1000)
+                          DropdownMenuItem(
+                            value: '$priority',
+                            child: Text('$priority'),
+                          ),
+                        const DropdownMenuItem(
+                          value: '1000',
+                          child: Text('置底'),
+                        ),
+                      ],
+                      onChanged: _busy
+                          ? null
+                          : (value) {
+                              if (value == null) return;
+                              _runMutation(
+                                () => widget.extras.mutateCodexAccount(
+                                  widget.endpoint,
+                                  widget.providerId,
+                                  'priority',
+                                  body: {
+                                    'accountId': id,
+                                    'priority': int.tryParse(value),
+                                  },
+                                ),
+                              );
+                            },
+                    ),
+                  ],
                 ),
                 if (!isActive)
                   DesktopButton(

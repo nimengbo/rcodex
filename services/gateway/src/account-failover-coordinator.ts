@@ -58,7 +58,14 @@ interface PersistedAccountFailoverStateV1 {
   updatedAt: string;
 }
 
+export const DEFAULT_ACCOUNT_PRIORITY = 500;
+
+export function isAccountPriority(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 1000;
+}
+
 export interface FailoverAccountCandidate {
+  priority?: number;
   id: string;
   label?: string;
   hasCredentials: boolean;
@@ -69,6 +76,7 @@ export interface FailoverAccountCandidate {
 
 export interface AccountFailoverRuntimeAdapter {
   getActiveAccountId(): string;
+  getManualSwitchRevision?(): string | undefined;
   getCandidates(scopeKey?: string, providerConfigId?: string): FailoverAccountCandidate[];
   switchToAccount(
     targetAccountId: string,
@@ -778,7 +786,7 @@ export class AccountFailoverCoordinator {
   /**
    * O(N) 零阻塞缓存选号：
    * 1. 过滤掉未登录、当前受限号、以及 `scopeKey` 或 `"*"` 仍在冷却中的账号；
-   * 2. 优先选本地缓存明确有余量（>0%）且剩余比例高者；其次未知缓存；跳过已知 0%；
+   * 2. 按显式优先级升序，同档优先选本地缓存明确有余量（>0%）且剩余比例高者；其次未知缓存；跳过已知 0%；
    * 3. 同级按最久未使用（`lastUsedAt` 升序）轮换。
    */
   selectBestCandidate(input: {
@@ -813,10 +821,12 @@ export class AccountFailoverCoordinator {
       const remScore = typeof rem === "number" && Number.isFinite(rem) ? rem : -1;
       const lastUsedMs = candidate.lastUsedAt ? Date.parse(candidate.lastUsedAt) : 0;
       const safeLastUsedMs = Number.isFinite(lastUsedMs) ? lastUsedMs : 0;
-      return { candidate, index, tier, remScore, safeLastUsedMs };
+      const priority = isAccountPriority(candidate.priority) ? candidate.priority : DEFAULT_ACCOUNT_PRIORITY;
+      return { candidate, index, priority, tier, remScore, safeLastUsedMs };
     });
 
     scored.sort((a, b) => {
+      if (a.priority !== b.priority) return a.priority - b.priority;
       if (a.tier !== b.tier) return b.tier - a.tier;
       if (a.tier === 2 && a.remScore !== b.remScore) return b.remScore - a.remScore;
       if (a.safeLastUsedMs !== b.safeLastUsedMs) return a.safeLastUsedMs - b.safeLastUsedMs;
@@ -824,6 +834,19 @@ export class AccountFailoverCoordinator {
     });
 
     return scored[0]?.candidate;
+  }
+
+  /** 手动选择只影响之前已绑定其他官方槽位的会话。自动切号不会生成或延续该信号。 */
+  getCodexManualSwitch(providerConfigId?: string, session?: {
+    codexAccountId?: string; codexAccountSwitchRev?: string;
+  }): { accountId: string; revision: string } | undefined {
+    const adapter = this.adapters.get(this.lockKey("codex", providerConfigId)) ?? this.adapters.get("codex:default");
+    const revision = adapter?.getManualSwitchRevision?.();
+    if (!adapter || !revision) return;
+    const accountId = adapter.getActiveAccountId();
+    if (session && (!session.codexAccountId || session.codexAccountId === accountId
+      || session.codexAccountSwitchRev === revision)) return;
+    return { accountId, revision };
   }
 
   /** 在同一把切换锁内检查本轮实际绑定号。预切不传失败号，避免触发适配器的额度探测。 */

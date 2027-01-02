@@ -5,6 +5,8 @@ import path from "node:path";
 import test from "node:test";
 import { EventEmitter } from "node:events";
 import type { CodexAppServerClient } from "./codex-app-server-client.js";
+import { AccountFailoverCoordinator } from "./account-failover-coordinator.js";
+import { preflightBotAccount } from "./session/bot-turn-failover.js";
 import { CodexAccountService } from "./codex-account-service.js";
 import { handleOfficialCodexAccountRoute } from "./codex-official-account-route.js";
 import { CodexOfficialAccountService } from "./codex-official-account-service.js";
@@ -407,7 +409,68 @@ test("ProviderUsageService 展开 Codex 已登录多槽位额度并在查询后�
   codexAccountService.dispose();
 });
 
-test("CodexSessionManager 新建会话绑定当前激活 codexAccountId，切号后原会话续聊仍锁定原槽位", async (t) => {
+function mockSlots(dir: string) {
+  const metadataFilePath = path.join(dir, "accounts.json");
+  fs.writeFileSync(metadataFilePath, JSON.stringify({
+    version: 1, activeAccountId: "default",
+    accounts: [
+      { id: "default", planType: "pro", hasCredentials: true },
+      { id: "plus", planType: "plus", hasCredentials: true, priority: -3 },
+    ],
+  }));
+  return () => new CodexOfficialAccountService({
+    metadataFilePath,
+    runtime: { request: async () => ({ account: { type: "chatgpt" } }) },
+  });
+}
+
+test("官方槽位优先级：校验、旧数据兼容、持久化、恢复默认与候选排序", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rcodex-priority-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const load = mockSlots(dir);
+  const service = load();
+  const request = (body: unknown, type = "codex", method = "POST") =>
+    handleOfficialCodexAccountRoute({
+      pathname: "/providers/official/codex-account/priority", method, readBody: async () => body,
+    }, { getProvider: () => ({ type, enabled: true }), accountService: service });
+  const payload = { accountId: "default", priority: 1000 };
+  assert.equal((await request(payload, "codex", "GET"))?.statusCode, 405);
+  assert.equal((await request(payload, "openai-compatible"))?.statusCode, 400);
+  for (const priority of [undefined, -1, 1001, 0.5, "1", false, {}, []]) {
+    assert.equal((await request({ ...payload, priority }))?.statusCode, 400);
+  }
+  assert.equal((await request({ ...payload, accountId: "../" }))?.statusCode, 400);
+  assert.equal((await request({ ...payload, accountId: "missing" }))?.statusCode, 404);
+  assert.deepEqual(service.getFailoverCandidates("official").map(c => c.priority), [undefined, undefined]);
+  assert.deepEqual((await request(payload))?.body, { ok: true, ...payload });
+  const reloaded = load();
+  assert.equal((await reloaded.getStatus("official")).accounts.find(c => c.id === "default")?.priority, 1000);
+  const coordinator = new AccountFailoverCoordinator();
+  const pick = (slots: CodexOfficialAccountService) => coordinator.selectBestCandidate({
+    runtime: "codex", excludeAccountId: "failed",
+    candidates: slots.getFailoverCandidates("official").map(c => ({
+      ...c, cachedRemainingPercent: c.id === "default" ? 98 : 10,
+    })),
+  })?.id;
+  assert.equal(pick(reloaded), "plus");
+  assert.equal((await request({ ...payload, priority: null }))?.statusCode, 200);
+  assert.equal(pick(load()), "default");
+  assert.equal((await request({ accountId: "plus", priority: 0 }))?.statusCode, 200);
+  assert.equal(pick(load()), "plus");
+  assert.equal(service.getActiveAccountId(), "default");
+
+  // 模拟原子替换失败，避免内存状态与磁盘不一致。
+  const file = path.join(dir, "accounts.json");
+  fs.unlinkSync(file);
+  fs.mkdirSync(file);
+  assert.equal((await request(payload))?.statusCode, 500);
+  assert.equal(service.getFailoverCandidates("official").find(c => c.id === "default")?.priority, undefined);
+  await assert.rejects(service.switchAccount("official", "plus"), /codex_account_persist_failed/);
+  assert.equal(service.getActiveAccountId(), "default");
+  assert.equal(service.getManualSwitchRevision(), undefined);
+});
+
+test("CodexSessionManager 自动切号保持健康绑定，手动切号后单聊和群成员只换一次线程", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rcodex-codex-sess-bind-"));
   const wsDir = path.join(dir, "ws");
   fs.mkdirSync(wsDir, { recursive: true });
@@ -432,7 +495,15 @@ test("CodexSessionManager 新建会话绑定当前激活 codexAccountId，切号
   const unifiedProviderService = new UnifiedProviderConfigService(persistence);
   const official = unifiedProviderService.ensureOfficialCodexProvider(true);
 
-  let activeAccountId = "acct-alpha";
+  const load = mockSlots(dir);
+  let service = load();
+  const coordinator = new AccountFailoverCoordinator();
+  coordinator.registerRuntime("codex", "default", {
+    getActiveAccountId: () => service.getActiveAccountId(),
+    getManualSwitchRevision: () => service.getManualSwitchRevision(),
+    getCandidates: () => service.getFailoverCandidates(official.id),
+    switchToAccount: (id) => service.switchAccountForFailover(official.id, id),
+  });
   const rpcCalls: Array<{ method: string; codexAccountId?: string; threadId?: string }> = [];
   let threadCounter = 0;
 
@@ -481,7 +552,8 @@ test("CodexSessionManager 新建会话绑定当前激活 codexAccountId，切号
     undefined,
     {
       providerResolver: new SessionProviderResolver(unifiedProviderService),
-      resolveActiveCodexAccountId: () => activeAccountId,
+      resolveActiveCodexAccountId: () => service.getActiveAccountId(),
+      accountFailover: { coordinator },
     },
   );
   t.after(() => manager.stopSessionReconciliation());
@@ -493,11 +565,14 @@ test("CodexSessionManager 新建会话绑定当前激活 codexAccountId，切号
     providerConfigId: official.id,
     runtimeConfig: { model: "gpt-5.4" },
   });
-  assert.equal(s1.codexAccountId, "acct-alpha");
-  assert.equal(rpcCalls.find((c) => c.method === "thread/start")?.codexAccountId, "acct-alpha");
+  assert.equal(s1.codexAccountId, "default");
+  assert.equal(rpcCalls.find((c) => c.method === "thread/start")?.codexAccountId, "default");
 
-  // 切号至 acct-beta 后创建第二条会话
-  activeAccountId = "acct-beta";
+  const member = await manager.startSession({
+    workspacePath: wsDir, prompt: "group", provider: "codex", providerConfigId: official.id,
+    internalOrigin: "botgroup", runtimeConfig: { model: "gpt-5.4" },
+  });
+  service.switchAccountForFailover(official.id, "plus");
   const s2 = await manager.startSession({
     workspacePath: wsDir,
     prompt: "second task",
@@ -505,11 +580,46 @@ test("CodexSessionManager 新建会话绑定当前激活 codexAccountId，切号
     providerConfigId: official.id,
     runtimeConfig: { model: "gpt-5.4" },
   });
-  assert.equal(s2.codexAccountId, "acct-beta");
+  assert.equal(s2.codexAccountId, "plus");
 
-  // 将 s1 置为完成态后续聊，resumeThread 必须继续锁定 acct-alpha 而非当前 active acct-beta
+  // 自动切换不会迁移健康的旧线程。
   sessionStore.updateSession(s1.id, (cur) => ({ ...cur, status: "completed", activeTurnId: undefined }));
   await manager.continueSession({ sessionId: s1.id, prompt: "follow up" });
   const resumeCall = rpcCalls.find((c) => c.method === "thread/resume" && c.threadId === s1.providerSessionId);
-  assert.equal(resumeCall?.codexAccountId, "acct-alpha");
+  assert.equal(resumeCall?.codexAccountId, "default");
+
+  service.switchAccountForFailover(official.id, "default");
+  coordinator.setAutoFailoverEnabled(`codex:${official.id}`, false);
+  await service.switchAccount(official.id, "plus");
+  const revision = service.getManualSwitchRevision();
+  assert.ok(revision);
+  service = load();
+  assert.equal(service.getManualSwitchRevision(), revision);
+  assert.equal(coordinator.getCodexManualSwitch(official.id, {}), undefined);
+  assert.equal(coordinator.getCodexManualSwitch(official.id, s2), undefined);
+  const pinned = await manager.startSession({
+    workspacePath: wsDir, prompt: "explicit slot", provider: "codex", providerConfigId: official.id,
+    codexAccountId: "default", runtimeConfig: { model: "gpt-5.4" },
+  });
+  assert.equal(pinned.codexAccountSwitchRev, revision);
+  assert.equal(coordinator.getCodexManualSwitch(official.id, pinned), undefined);
+  assert.equal(await preflightBotAccount({ coordinator }, "codex", "codex", official.id, undefined, member), undefined);
+  for (const session of [s1, member]) {
+    const follow = async () => {
+      sessionStore.updateSession(session.id, cur => ({ ...cur, status: "completed", activeTurnId: undefined }));
+      await manager.continueSession({ sessionId: session.id, prompt: "continue", internalOrigin: session.internalOrigin });
+      return manager.getSessionById(session.id)!;
+    };
+    const migrated = await follow();
+    assert.equal(migrated.codexAccountId, "plus");
+    assert.equal(migrated.codexAccountSwitchRev, revision);
+    assert.notEqual(migrated.providerSessionId, session.providerSessionId);
+    assert.ok(migrated.pastProviderSessionIds?.includes(session.providerSessionId!));
+    assert.equal(rpcCalls.find(c => c.method === "thread/start" && c.threadId === migrated.providerSessionId)?.codexAccountId, "plus");
+    assert.equal((await follow()).providerSessionId, migrated.providerSessionId);
+    assert.equal(rpcCalls.find(c => c.method === "thread/resume" && c.threadId === migrated.providerSessionId)?.codexAccountId, "plus");
+  }
+  service.switchAccountForFailover(official.id, "default");
+  assert.equal(load().getManualSwitchRevision(), undefined);
+  assert.equal(coordinator.getCodexManualSwitch(official.id, s2), undefined);
 });

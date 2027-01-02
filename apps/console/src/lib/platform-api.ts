@@ -327,6 +327,7 @@ export interface AccountCooldownView {
 
 export interface OfficialCodexAccountSlot {
   id: string
+  priority?: number
   label?: string
   accountLabel?: string
   email?: string
@@ -1355,6 +1356,11 @@ export const platformApi = {
           ...(accountId ? { accountId } : {}),
         }),
       }
+    ),
+  setCodexAccountPriority: (id: string, accountId: string, priority: number | null) =>
+    requestJson<{ ok: true; accountId: string; priority: number | null }>(
+      `/providers/${encodeURIComponent(id)}/codex-account/priority`,
+      { method: "POST", body: JSON.stringify({ accountId, priority }) }
     ),
   switchCodexAccount: (id: string, accountId: string) =>
     requestJson<OfficialCodexAccountState & { ok?: boolean }>(

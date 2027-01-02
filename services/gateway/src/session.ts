@@ -200,8 +200,9 @@ export interface RemoteSession {
   provider?: SessionProvider;
   // 新会话绑定具体 Provider 配置；旧会话缺失时在下一次执行前懒绑定。
   providerConfigId?: string;
-  // 官方 Codex 多账号槽位绑定：创建时锁定激活槽位，切号不影响已创建会话的线程路由。
+  // 官方 Codex 原生线程绑定槽位。手动切号后续聊换线程，自动切号仍按额度策略处理。
   codexAccountId?: string;
+  codexAccountSwitchRev?: string;
   // Antigravity CLI 账号槽位绑定（如导入宿主机 CLI 会话锁定 "default" 槽位，切号后续聊不串号）。
   antigravityAccountId?: string;
   // 保留创建时名称快照，配置改名后历史会话仍可识别原运行来源。

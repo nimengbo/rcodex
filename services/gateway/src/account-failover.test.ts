@@ -75,6 +75,29 @@ function makeUserInputEntry(seq: number, prompt: string): SessionTimelineEntry {
   };
 }
 
+test("Codex priority orders eligible accounts before quota, retaining tie breaks and exclusions", () => {
+  const coordinator = new AccountFailoverCoordinator();
+  coordinator.markCooldown({
+    runtime: "codex", accountId: "cooling", scopeKey: "*", scopeLabel: "Codex",
+    cooldownUntilMs: Date.now() + 60_000, reason: "quota exceeded", source: "upstream_error",
+  });
+  const pick = (...slots: Array<Omit<FailoverAccountCandidate, "hasCredentials">>) =>
+    coordinator.selectBestCandidate({
+      runtime: "codex", excludeAccountId: "failed",
+      candidates: slots.map(slot => ({ ...slot, hasCredentials: true })),
+    })?.id;
+  const pro = { id: "pro", cachedRemainingPercent: 99, priority: 1000 };
+  const plus = { id: "plus" };
+  assert.equal(pick(pro, plus), "plus");
+  assert.equal(pick(pro, { ...plus, priority: 1000 }), "pro");
+  assert.equal(pick(pro, { ...plus, priority: 0, cachedRemainingPercent: 0 },
+    { id: "failed", priority: 0 }, { id: "logged-out", loggedIn: false, priority: 0 },
+    { id: "cooling", priority: 0 }), "pro");
+  assert.equal(pick({ ...pro, priority: 500, lastUsedAt: "2026-11-02" },
+    { ...plus, cachedRemainingPercent: 99, lastUsedAt: "2026-11-01" }), "plus");
+  assert.equal(pick(plus, { id: "peer", priority: 500 }), "plus");
+});
+
 test("wait parser: matches Codex/AGY quota waits and separates transient errors", () => {
   const nowMs = Date.parse("2026-12-14T10:00:00.000Z");
 

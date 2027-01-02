@@ -8,7 +8,9 @@ import 'package:rcodex_desktop/gateway/desktop_gateway.dart';
 import 'package:rcodex_desktop/shell/desktop_titlebar.dart';
 import 'package:rcodex_desktop/views/desktop_providers.dart';
 import 'package:rcodex_desktop/views/desktop_system.dart';
+import 'package:rcodex_desktop/views/providers/provider_account_and_dsh_panels.dart';
 import 'package:rcodex_desktop/views/providers/provider_edit_drawer.dart';
+import 'package:rcodex_desktop/views/providers/provider_gateway_extras.dart';
 import 'package:rcodex_desktop/views/providers/provider_presets_catalog.dart';
 import 'package:rcodex_desktop/views/providers/voucher_redeem_bar.dart';
 import 'package:rcodex_desktop/views/system/system_gateway_extras.dart';
@@ -82,7 +84,71 @@ final class _FakeGatewayApi extends GatewayApi {
   }) async => const {'accounts': []};
 }
 
+final class _PriorityApi extends GatewayApi {
+  int? priority;
+
+  @override
+  Future<Map<String, dynamic>> fetchOfficialCodexAccount(
+    AuthConfig config,
+    String providerId,
+  ) async => {
+    'accounts': [
+      {'id': 'plus', 'isActive': true, 'loggedIn': true, 'priority': priority},
+    ],
+  };
+}
+
+final class _PriorityExtras extends ProviderGatewayExtras {
+  _PriorityExtras(this.api);
+  final _PriorityApi api;
+
+  @override
+  Future<Map<String, dynamic>> mutateCodexAccount(
+    AuthConfig endpoint,
+    String providerId,
+    String action, {
+    Map<String, dynamic>? body,
+  }) async {
+    expect(providerId, 'official');
+    expect(action, 'priority');
+    expect(body?['accountId'], 'plus');
+    expect(body?.containsKey('priority'), isTrue);
+    api.priority = body?['priority'] as int?;
+    return {'ok': true};
+  }
+}
+
 void main() {
+  testWidgets('官方 Codex 账号调整优先级后刷新，支持恢复默认', (tester) async {
+    final api = _PriorityApi();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: rcodexDesktopTheme(Brightness.light),
+        home: Scaffold(
+          body: OfficialCodexAccountPanel(
+            api: api,
+            extras: _PriorityExtras(api),
+            endpoint: _endpoint,
+            providerId: 'official',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final dropdown = find.byType(DropdownButton<String>);
+    for (final entry in {'置底': 1000, '优先': 0, '默认': null}.entries) {
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(entry.key).last);
+      await tester.pumpAndSettle();
+      expect(api.priority, entry.value);
+      expect(
+        tester.widget<DropdownButton<String>>(dropdown).value,
+        entry.value?.toString() ?? '',
+      );
+    }
+  });
+
   group('TokenZ 体验码校验与 VoucherRedeemBar', () {
     test('normalizeVoucherKey / isVoucherKeyValid / 错误映射契约正确', () {
       expect(normalizeVoucherKey('  RCX1.abc_123 \n '), 'RCX1.abc_123');

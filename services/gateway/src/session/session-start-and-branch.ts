@@ -511,6 +511,9 @@ export class SessionStartAndBranchController {
       const resolvedCodexAccountId = input.providerConfig?.type === "codex"
         ? (input.codexAccountId?.trim() || this.ctx.resolveActiveCodexAccountId?.(input.providerConfigId) || undefined)
         : undefined;
+      const switchRev = resolvedCodexAccountId
+        ? this.ctx.accountFailover?.coordinator.getCodexManualSwitch?.(input.providerConfigId)?.revision
+        : undefined;
       const threadOptions: CodexThreadOptions = {
         providerConfigId: input.providerConfigId,
         ...(resolvedCodexAccountId ? { codexAccountId: resolvedCodexAccountId } : {}),
@@ -548,6 +551,7 @@ export class SessionStartAndBranchController {
         provider: "codex",
         providerConfigId: input.providerConfigId,
         ...(resolvedCodexAccountId ? { codexAccountId: resolvedCodexAccountId } : {}),
+        ...(switchRev ? { codexAccountSwitchRev: switchRev } : {}),
         providerDisplayName: input.providerDisplayName,
         providerSessionId,
         title: createSessionTitle(input),

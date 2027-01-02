@@ -289,6 +289,7 @@ export async function createGatewayRuntimes(deps: GatewayRuntimesBootstrapDeps) 
   });
   accountFailoverCoordinator.registerRuntime("codex", "default", {
     getActiveAccountId: () => codexOfficialAccountService!.getActiveAccountId(),
+    getManualSwitchRevision: () => codexOfficialAccountService!.getManualSwitchRevision(),
     getCandidates: (_scopeKey, providerId) => {
       const targetId = providerId ?? resolveCodexProviderId();
       return targetId ? codexOfficialAccountService!.getFailoverCandidates(targetId) : [];
