@@ -4,9 +4,15 @@ extension _DraftControls on _SessionCreateDraftState {
   Widget _buildCockpit(BuildContext context, DraftComposerParts parts) {
     final t = RcodexDesktopTokens.of(context);
     final duration = DesktopMotion.resolve(context, DesktopMotion.fast);
-    final prompts = _development
-        ? const ['梳理目录结构与入口', '排查最近构建失败', '审阅未提交改动风险']
-        : const ['拆解今日优先级', '解读这段报错日志', '起草方案评审提纲'];
+    final launcher = widget.launcher;
+    final prompts = switch (_mode) {
+      LauncherMode.taskbot => const ['汇总待办与下一步', '复盘最近执行结果', '按职责给出执行方案'],
+      LauncherMode.botgroup => const ['同步进度与阻塞点', '拆解新需求并出方案', '并行分析问题并汇总'],
+      LauncherMode.direct =>
+        _development
+            ? const ['梳理目录结构与入口', '排查最近构建失败', '审阅未提交改动风险']
+            : const ['拆解今日优先级', '解读这段报错日志', '起草方案评审提纲'],
+    };
     final danger = t.semantic(DesktopTone.danger);
     return IgnorePointer(
       ignoring: parts.sending,
@@ -46,6 +52,7 @@ extension _DraftControls on _SessionCreateDraftState {
               ),
             ),
           ),
+          ?launcher?.mentions,
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -110,61 +117,92 @@ extension _DraftControls on _SessionCreateDraftState {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(6, 0, 6, 2),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 28),
-                        child: Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: DesktopSegmentedControl<SessionType>(
-                                height: 26,
-                                value: _type,
-                                onChanged: parts.sending ? (_) {} : _changeType,
-                                options: const [
-                                  (
-                                    value: SessionType.development,
-                                    label: '研发会话',
-                                    icon: DesktopIcon(
-                                      DesktopGlyph.folderGit2,
-                                      size: 12,
+                    if (_direct) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(6, 0, 6, 2),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 28),
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: DesktopSegmentedControl<SessionType>(
+                                  height: 26,
+                                  value: _type,
+                                  onChanged: parts.sending
+                                      ? (_) {}
+                                      : _changeType,
+                                  options: const [
+                                    (
+                                      value: SessionType.development,
+                                      label: '研发会话',
+                                      icon: DesktopIcon(
+                                        DesktopGlyph.folderGit2,
+                                        size: 12,
+                                      ),
                                     ),
-                                  ),
-                                  (
-                                    value: SessionType.assistant,
-                                    label: '日常助手',
-                                    icon: DesktopIcon(
-                                      DesktopGlyph.messageSquareText,
-                                      size: 12,
+                                    (
+                                      value: SessionType.assistant,
+                                      label: '日常助手',
+                                      icon: DesktopIcon(
+                                        DesktopGlyph.messageSquareText,
+                                        size: 12,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
-                            if (_development)
-                              SessionWorkspacePicker(
-                                controller: _directory,
-                                data: widget.data,
-                                selected: _workspace,
-                                recent: widget.recentWorkspaces,
-                                missing: _missing,
-                                onClose: _refocus,
-                                onSelect: (next) => _update(() {
-                                  _resetAttempt();
-                                  _workspace = next;
-                                }),
-                                onAssistant: () =>
-                                    _changeType(SessionType.assistant),
-                              ),
-                          ],
+                              if (_development)
+                                SessionWorkspacePicker(
+                                  controller: _directory,
+                                  data: widget.data,
+                                  selected: _workspace,
+                                  recent: widget.recentWorkspaces,
+                                  missing: _missing,
+                                  onClose: _refocus,
+                                  onSelect: (next) => _update(() {
+                                    _resetAttempt();
+                                    _workspace = next;
+                                    launcher?.update(
+                                      launcher.draft.copyWith(
+                                        workspacePath: next,
+                                      ),
+                                    );
+                                  }),
+                                  onAssistant: () =>
+                                      _changeType(SessionType.assistant),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
+                      const SizedBox(height: 4),
+                    ] else if ((launcher?.busyCount ?? 0) > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 6, bottom: 6),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: DesktopSurface(
+                            color: t.semantic(DesktopTone.warning).soft,
+                            radius: 12,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 3,
+                            ),
+                            child: Text(
+                              '${launcher!.busyCount} 位成员执勤中 · 自动排队',
+                              style: DesktopType.micro.copyWith(
+                                color: t
+                                    .semantic(DesktopTone.warning)
+                                    .foreground,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     DesktopSurface(
                       elevation: parts.focused
                           ? DesktopElevation.inputFocus
@@ -209,7 +247,8 @@ extension _DraftControls on _SessionCreateDraftState {
 
   Widget _toolbar(DraftComposerParts parts) {
     final t = RcodexDesktopTokens.of(context);
-    final selected = _permission;
+    final selected = _direct ? _permission : null;
+    final launcher = widget.launcher;
     final model = _model;
     return LayoutBuilder(
       builder: (context, box) {
@@ -221,7 +260,7 @@ extension _DraftControls on _SessionCreateDraftState {
             Expanded(
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: model == null
+                child: model == null && launcher == null
                     ? Text(
                         _catalog == null && !_loadFailed ? '正在加载模型…' : '暂无可用模型',
                         maxLines: 1,
@@ -233,7 +272,18 @@ extension _DraftControls on _SessionCreateDraftState {
                         draftCatalog: RuntimeModelCatalogModel(
                           providers: _providers,
                         ),
-                        value: model,
+                        key: const ValueKey('draft-executor'),
+                        value:
+                            model ??
+                            const DesktopModelPickerValue(
+                              provider: '',
+                              model: '',
+                            ),
+                        placeholder: _catalog == null && !_loadFailed
+                            ? '正在加载模型…'
+                            : '暂无可用模型',
+                        executorPanel: launcher?.panel,
+                        executorLabel: launcher?.label,
                         triggerVariant:
                             DesktopModelPickerTriggerVariant.launcherPill,
                         disabled: parts.sending,
@@ -242,9 +292,32 @@ extension _DraftControls on _SessionCreateDraftState {
                           _resetAttempt();
                           _model = next;
                         }),
+                        onModelChosen: _direct
+                            ? null
+                            : () => launcher!.update(
+                                launcher.draft.copyWith(
+                                  mode: LauncherMode.direct,
+                                ),
+                              ),
                       ),
               ),
             ),
+            if (_mode == LauncherMode.botgroup &&
+                launcher!.ready &&
+                box.maxWidth > 150)
+              DesktopButton(
+                tooltip: '提及成员',
+                height: 26,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                onPressed: () {
+                  launcher.insertMention();
+                  _refocus();
+                },
+                child: Text(
+                  compact ? '@' : '@  提及成员',
+                  style: DesktopType.caption.copyWith(color: t.textMuted),
+                ),
+              ),
             if (_stage != null && !compact)
               Text(
                 _stage!,

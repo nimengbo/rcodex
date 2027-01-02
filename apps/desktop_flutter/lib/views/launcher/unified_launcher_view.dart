@@ -4,19 +4,22 @@ library;
 
 import 'dart:async';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rcodex_protocol/models/botgroup.dart';
 import 'package:rcodex_protocol/models/taskbot.dart';
+import 'package:rcodex_protocol/models/session_attachment.dart';
 import 'package:rcodex_protocol/services/gateway_api.dart';
 import 'package:rcodex_ui_kit/rcodex_ui_kit.dart';
 
 import '../../gateway/desktop_data.dart';
-import '../desktop_view_parts.dart';
+import '../desktop_avatar_resolver.dart';
+import '../sessions/session_create_draft.dart';
+import 'launcher_theme.dart';
 import 'unified_launcher_model.dart';
 
 part 'unified_launcher_parts.dart';
+part 'launcher_executor_panel.dart';
 
 final class DesktopUnifiedLauncherView extends StatefulWidget {
   const DesktopUnifiedLauncherView({
@@ -30,6 +33,8 @@ final class DesktopUnifiedLauncherView extends StatefulWidget {
     required this.onOpenedTaskBot,
     required this.onOpenedBotGroup,
     this.onOpenMarketplace,
+    this.onOpenTaskBots,
+    this.onOpenGroups,
     this.onOpenProviders,
     this.initialBots,
     this.initialGroups,
@@ -43,7 +48,7 @@ final class DesktopUnifiedLauncherView extends StatefulWidget {
   final ValueChanged<DesktopEntry> onOpenedSession;
   final ValueChanged<String> onOpenedTaskBot;
   final ValueChanged<String> onOpenedBotGroup;
-  final VoidCallback? onOpenMarketplace;
+  final VoidCallback? onOpenMarketplace, onOpenTaskBots, onOpenGroups;
   final VoidCallback? onOpenProviders;
   final List<TaskBotModel>? initialBots;
   final List<BotGroupModel>? initialGroups;
@@ -56,16 +61,13 @@ final class DesktopUnifiedLauncherView extends StatefulWidget {
 final class _DesktopUnifiedLauncherViewState
     extends State<DesktopUnifiedLauncherView> {
   final _promptController = TextEditingController();
-  final _workspaceController = TextEditingController();
   final _promptFocus = FocusNode();
   final _submitGuard = LauncherSubmitGuard();
 
   List<TaskBotModel> _bots = const [];
   List<BotGroupModel> _groups = const [];
   bool _loadingTargets = false;
-  bool _submitting = false;
-  String _submitStage = '';
-  String? _submitError;
+  bool _botsFailed = false, _groupsFailed = false;
 
   // 协作群 @ 提及候选浮层状态（切群或切模式必须立即关闭，严禁串群误插）
   bool _mentionOpen = false;
@@ -89,33 +91,31 @@ final class _DesktopUnifiedLauncherViewState
 
   void _discardPendingDraft() => _draftDebouncer.discard();
 
-  static const List<String> _examplePrompts = [
-    '帮我梳理当前仓库的模块依赖与潜在性能瓶颈',
-    '根据最新变更起草一份简洁的发布说明',
-    '检查最近的测试失败原因并给出最小修复方案',
-  ];
   void _updateView(VoidCallback change) => setState(change);
   @override
   void initState() {
     super.initState();
     _promptController.text = widget.draft.prompt;
-    _workspaceController.text = widget.draft.workspacePath;
     _promptController.addListener(_onPromptEdited);
     if (widget.initialBots != null) _bots = widget.initialBots!;
     if (widget.initialGroups != null) _groups = widget.initialGroups!;
     if (widget.initialBots == null || widget.initialGroups == null) {
       unawaited(_loadTargets());
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _promptFocus.requestFocus();
-    });
   }
 
   LauncherDraft get _effectiveDraft => _draftDebouncer.pending ?? widget.draft;
 
   void _commitDraftImmediately(LauncherDraft nextDraft) {
     _discardPendingDraft();
-    widget.onDraftChanged(nextDraft);
+    if (nextDraft.mode != widget.draft.mode ||
+        nextDraft.selectedGroupId != widget.draft.selectedGroupId) {
+      _closeMention();
+    }
+    widget.onDraftChanged(nextDraft.copyWith(prompt: _promptController.text));
+    if (nextDraft.mode != widget.draft.mode) {
+      widget.onPrefsChanged(widget.prefs.copyWith(mode: nextDraft.mode));
+    }
   }
 
   @override
@@ -125,11 +125,6 @@ final class _DesktopUnifiedLauncherViewState
         oldWidget.draft.prompt != widget.draft.prompt &&
         _promptController.text != widget.draft.prompt) {
       _promptController.text = widget.draft.prompt;
-    }
-    if (!_draftDebouncer.hasPending &&
-        oldWidget.draft.workspacePath != widget.draft.workspacePath &&
-        _workspaceController.text != widget.draft.workspacePath) {
-      _workspaceController.text = widget.draft.workspacePath;
     }
     if (!identical(oldWidget.data, widget.data)) {
       _flushPendingDraftDeferred(oldWidget.onDraftChanged);
@@ -143,7 +138,6 @@ final class _DesktopUnifiedLauncherViewState
     _flushPendingDraftDeferred(widget.onDraftChanged);
     _promptController.removeListener(_onPromptEdited);
     _promptController.dispose();
-    _workspaceController.dispose();
     _promptFocus.dispose();
     super.dispose();
   }
@@ -151,21 +145,23 @@ final class _DesktopUnifiedLauncherViewState
   Future<void> _loadTargets() async {
     final data = widget.data;
     setState(() => _loadingTargets = true);
-    try {
-      final api = desktopSharedApi(data);
-      final results = await Future.wait<Object?>([
-        api.fetchTaskBots(data.endpoint).catchError((Object _) => <TaskBotModel>[]),
-        api.fetchBotGroups(data.endpoint).catchError((Object _) => <BotGroupModel>[]),
-      ]);
-      if (!mounted || !identical(widget.data, data)) return;
-      setState(() {
-        _bots = (results[0] as List<TaskBotModel>?) ?? const [];
-        _groups = (results[1] as List<BotGroupModel>?) ?? const [];
-        _loadingTargets = false;
-      });
-    } catch (_) {
-      if (mounted) setState(() => _loadingTargets = false);
-    }
+    final api = data.api;
+    final (bots, groups) = await (
+      api
+          .fetchTaskBots(data.endpoint)
+          .then<List<TaskBotModel>?>((v) => v, onError: (_) => null),
+      api
+          .fetchBotGroups(data.endpoint)
+          .then<List<BotGroupModel>?>((v) => v, onError: (_) => null),
+    ).wait;
+    if (!mounted || !identical(widget.data, data)) return;
+    setState(() {
+      _botsFailed = bots == null;
+      _groupsFailed = groups == null;
+      _bots = bots ?? const [];
+      _groups = groups ?? const [];
+      _loadingTargets = false;
+    });
   }
 
   BotGroupModel? _selectedGroup() {
@@ -203,12 +199,14 @@ final class _DesktopUnifiedLauncherViewState
   }
 
   void _onPromptEdited() {
+    if (_submitGuard.locked) return;
     final text = _promptController.text;
     final currentDraft = _effectiveDraft;
     if (text != currentDraft.prompt) {
       _scheduleDraftPersist(currentDraft.copyWith(prompt: text));
     }
-    if (widget.draft.mode != LauncherMode.botgroup || _selectedGroup() == null) {
+    if (widget.draft.mode != LauncherMode.botgroup ||
+        _selectedGroup() == null) {
       _closeMention();
       return;
     }
@@ -273,193 +271,158 @@ final class _DesktopUnifiedLauncherViewState
     _promptFocus.requestFocus();
   }
 
-  void _switchMode(LauncherMode mode) {
-    if (mode == _effectiveDraft.mode) return;
-    final next = _effectiveDraft.copyWith(mode: mode);
+  void _insertAtSign() {
+    final value = _promptController.value;
+    final selection = value.selection;
+    final start = selection.isValid ? selection.start : value.text.length;
+    final end = selection.isValid ? selection.end : start;
+    _promptController.value = TextEditingValue(
+      text: value.text.replaceRange(start, end, '@'),
+      selection: TextSelection.collapsed(offset: start + 1),
+    );
+  }
+
+  void _finish({String? targetId}) {
+    final draft = _effectiveDraft;
+    _promptController.clear();
     _closeMention();
-    _commitDraftImmediately(next);
-    widget.onPrefsChanged(widget.prefs.copyWith(mode: mode));
+    _discardPendingDraft();
+    final updated = applySentTargetToLauncherDraft(
+      currentDraft: draft,
+      currentPrefs: widget.prefs,
+      mode: draft.mode,
+      workspacePath: draft.sessionKind == LauncherSessionKind.development
+          ? draft.workspacePath
+          : null,
+      targetId: targetId,
+      clearDraft: true,
+    );
+    widget.onDraftChanged(updated.draft);
+    widget.onPrefsChanged(updated.prefs);
   }
 
-  Future<void> _pickWorkspace() async {
-    final selected = await FilePicker.platform.getDirectoryPath(
-      dialogTitle: '选择工作区目录',
-    );
-    if (!mounted || selected == null || selected.trim().isEmpty) return;
-    _workspaceController.text = selected.trim();
-    _commitDraftImmediately(
-      _effectiveDraft.copyWith(workspacePath: selected.trim()),
-    );
-  }
-
-  bool get _isComposingIme {
-    final composing = _promptController.value.composing;
-    return composing.isValid && !composing.isCollapsed;
+  Future<void> _sendTarget(
+    String text,
+    List<PendingSessionAttachmentModel> files,
+  ) async {
+    if (!_submitGuard.tryAcquire()) throw StateError('发送中');
+    final data = widget.data;
+    try {
+      if (widget.draft.mode == LauncherMode.taskbot) {
+        final bot = _selectedBot();
+        if (bot == null) throw StateError('请选择智能体');
+        final attachments = files.isEmpty
+            ? const <SessionAttachmentModel>[]
+            : await data.api.uploadTaskBotAttachments(
+                data.endpoint,
+                botId: bot.id,
+                files: files,
+              );
+        if (!mounted || data != widget.data) return;
+        await data.api.sendTaskBotChatMessage(
+          data.endpoint,
+          bot.id,
+          content: text,
+          attachments: attachments,
+        );
+        if (!mounted || data != widget.data) return;
+        _finish(targetId: bot.id);
+        widget.onOpenedTaskBot(bot.id);
+      } else {
+        final group = _selectedGroup();
+        if (group == null) throw StateError('请选择协作群');
+        final mentions = extractBotGroupMentionHandles(text, group.members);
+        await data.sendBotGroupMessageRich(
+          group.id,
+          content: text,
+          files: files,
+          mentions: mentions.isEmpty ? null : mentions,
+          preferQueue: group.stats.activeWorkerCount > 0,
+        );
+        if (!mounted || data != widget.data) return;
+        _finish(targetId: group.id);
+        widget.onOpenedBotGroup(group.id);
+      }
+    } finally {
+      _submitGuard.release();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final tokens = RcodexDesktopTokens.of(context);
-    final anim = DesktopMotion.resolve(context, DesktopMotion.standard);
-    final mentionItems = _mentionOpen
+    final mode = widget.draft.mode;
+    final bot = mode == LauncherMode.taskbot ? _selectedBot() : null;
+    final group = mode == LauncherMode.botgroup ? _selectedGroup() : null;
+    final candidates = _mentionOpen && group != null
         ? _mentionCandidates()
         : const <({String handle, String label})>[];
-
-    return ColoredBox(
-      color: tokens.surfaceL0,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          const Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: IgnorePointer(child: DesktopContourBackdrop()),
-          ),
-          DesktopScrollEdgeFade(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 64, 24, 32),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 740),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        '你想推进什么？',
-                        textAlign: TextAlign.center,
-                        style: DesktopType.display.copyWith(
-                          fontSize: 24,
-                          letterSpacing: -0.4,
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      Center(
-                        child: DesktopSegmentedControl<LauncherMode>(
-                          value: widget.draft.mode,
-                          height: 34,
-                          onChanged: _submitting ? (_) {} : _switchMode,
-                          options: const [
-                            (value: LauncherMode.direct, label: '直接对话', icon: null),
-                            (value: LauncherMode.taskbot, label: '智能体', icon: null),
-                            (value: LauncherMode.botgroup, label: '协作群', icon: null),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      if (anim == Duration.zero)
-                        _buildModeContext(tokens)
-                      else
-                        AnimatedSize(
-                          duration: anim,
-                          curve: DesktopMotion.easeOut,
-                          child: _buildModeContext(tokens),
-                        ),
-                      const SizedBox(height: 12),
-                      if (_mentionOpen && mentionItems.isNotEmpty)
-                        _buildMentionPopup(tokens, mentionItems),
-                      Focus(
-                        onKeyEvent: _handleKeyEvent,
-                        child: DesktopComposerShell(
-                          focused: _promptFocus.hasFocus,
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 14, 14, 10),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                TextField(
-                                  controller: _promptController,
-                                  focusNode: _promptFocus,
-                                  enabled: !_submitting,
-                                  minLines: 3,
-                                  maxLines: 8,
-                                  style: DesktopType.body.copyWith(
-                                    color: tokens.textPrimary,
-                                  ),
-                                  decoration: const InputDecoration(
-                                    border: InputBorder.none,
-                                    enabledBorder: InputBorder.none,
-                                    focusedBorder: InputBorder.none,
-                                    filled: false,
-                                    contentPadding: EdgeInsets.zero,
-                                    hintText: '描述目标、上下文或直接 @ 群成员…（Enter 发送，Shift+Enter 换行）',
-                                  ),
-                                ),
-                                if (_submitError != null) ...[
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    _submitError!,
-                                    style: DesktopType.caption.copyWith(
-                                      color: tokens
-                                          .semantic(DesktopTone.danger)
-                                          .foreground,
-                                    ),
-                                  ),
-                                ],
-                                const SizedBox(height: 10),
-                                Row(
-                                  children: [
-                                    if (widget.draft.mode ==
-                                            LauncherMode.botgroup &&
-                                        _selectedGroup() != null)
-                                      DesktopButton(
-                                        height: 28,
-                                        kind: DesktopButtonKind.ghost,
-                                        onPressed: _submitting
-                                            ? null
-                                            : () {
-                                                final nextText =
-                                                    '${_promptController.text}@';
-                                                _promptController.value =
-                                                    TextEditingValue(
-                                                      text: nextText,
-                                                      selection:
-                                                          TextSelection.collapsed(
-                                                            offset:
-                                                                nextText.length,
-                                                          ),
-                                                    );
-                                                _promptFocus.requestFocus();
-                                              },
-                                        child: const Text('@ 提及成员'),
-                                      ),
-                                    const Spacer(),
-                                    if (_submitting && _submitStage.isNotEmpty) ...[
-                                      Text(
-                                        _submitStage,
-                                        style: DesktopType.caption.copyWith(
-                                          color: tokens.textMuted,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                    ],
-                                    DesktopButton(
-                                      height: 30,
-                                      kind: DesktopButtonKind.primary,
-                                      onPressed: _submitting
-                                          ? null
-                                          : () => unawaited(_submit()),
-                                      child: const Text('发送'),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      _buildQuickChips(tokens),
-                    ],
-                  ),
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        extensions: [...theme.extensions.values, launcherTokens(context)],
+      ),
+      child: SessionCreateDraft(
+        data: widget.data,
+        active: true,
+        recentWorkspaces: widget.prefs.recentWorkspaces,
+        initialWorkspace: widget.draft.workspacePath,
+        onOpenProviders: widget.onOpenProviders,
+        onCreated: (session) {
+          _finish();
+          widget.onOpenedSession(DesktopData.sessionEntry(session));
+        },
+        launcher: (
+          draft: widget.draft,
+          input: _promptController,
+          focus: _promptFocus,
+          onKey: _handleKeyEvent,
+          mentions: candidates.isEmpty
+              ? null
+              : _buildMentionPopup(RcodexDesktopTokens.of(context), candidates),
+          insertMention: _insertAtSign,
+          ready: mode == LauncherMode.direct || bot != null || group != null,
+          busyCount: group?.stats.activeWorkerCount ?? 0,
+          label: mode == LauncherMode.direct
+              ? null
+              : _TargetLabel(
+                  bot: bot,
+                  group: group,
+                  data: widget.data,
+                  mode: mode,
                 ),
-              ),
-            ),
+          panel: (close, models) => _LauncherExecutorPanel(
+            mode: mode,
+            models: models,
+            data: widget.data,
+            bots: rankLauncherTaskBots(_bots, widget.prefs.recentBotIds),
+            groups: rankLauncherBotGroups(_groups, widget.prefs.recentGroupIds),
+            selectedBot: bot?.id,
+            selectedGroup: group?.id,
+            busy: _loadingTargets,
+            botsFailed: _botsFailed,
+            groupsFailed: _groupsFailed,
+            refresh: _loadTargets,
+            onOpenMarketplace: widget.onOpenMarketplace,
+            onOpenGroups: widget.onOpenGroups,
+            onOpenTaskBots: widget.onOpenTaskBots,
+            close: close,
+            select: (nextMode, id) {
+              close();
+              _commitDraftImmediately(
+                _effectiveDraft.copyWith(
+                  mode: nextMode,
+                  selectedBotId: nextMode == LauncherMode.taskbot ? id : null,
+                  selectedGroupId: nextMode == LauncherMode.botgroup
+                      ? id
+                      : null,
+                ),
+              );
+            },
           ),
-        ],
+          update: _commitDraftImmediately,
+          send: _sendTarget,
+        ),
       ),
     );
   }
-
 }

@@ -59,6 +59,9 @@ final class DesktopComposer extends StatefulWidget {
     required this.onSend,
     this.draftBuilder,
     this.draftFocus,
+    this.draftController,
+    this.onDraftKey,
+    this.canSubmit = true,
     this.data,
     this.running = false,
     this.hasDockedTray = false,
@@ -105,6 +108,9 @@ final class DesktopComposer extends StatefulWidget {
   onSend;
   final Widget Function(DraftComposerParts parts)? draftBuilder;
   final FocusNode? draftFocus;
+  final TextEditingController? draftController;
+  final FocusOnKeyEventCallback? onDraftKey;
+  final bool canSubmit;
   final DesktopData? data;
   final bool running;
   final bool hasDockedTray;
@@ -163,7 +169,7 @@ final class _DesktopComposerState extends State<DesktopComposer> {
     '.bmp',
   };
 
-  final _input = TextEditingController();
+  late final _input = widget.draftController ?? TextEditingController();
   late final _focus = widget.draftFocus ?? FocusNode();
   var _files = <PendingSessionAttachmentModel>[];
   var _urls = <String>[];
@@ -179,6 +185,7 @@ final class _DesktopComposerState extends State<DesktopComposer> {
   void initState() {
     super.initState();
     _input.addListener(_onTextChanged);
+    if (_input.text.isNotEmpty) _onTextChanged();
     _focus.addListener(_onFocusChanged);
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
     if (widget.prefillText?.trim().isNotEmpty ?? false) {
@@ -381,7 +388,12 @@ final class _DesktopComposerState extends State<DesktopComposer> {
 
   Future<void> _send({bool interruptFirst = false}) async {
     final text = _input.text.trim();
-    if (_sending || _checkingFiles || (text.isEmpty && _files.isEmpty)) return;
+    if (!widget.canSubmit ||
+        _sending ||
+        _checkingFiles ||
+        (text.isEmpty && _files.isEmpty)) {
+      return;
+    }
     if (widget.onInterceptSubmit != null &&
         text.isNotEmpty &&
         _files.isEmpty &&
@@ -431,6 +443,10 @@ final class _DesktopComposerState extends State<DesktopComposer> {
     final keyboard = HardwareKeyboard.instance;
     final composing = _input.value.composing;
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (!composing.isValid || composing.isCollapsed) {
+      final result = widget.onDraftKey?.call(node, event);
+      if (result == KeyEventResult.handled) return KeyEventResult.handled;
+    }
     if (event.logicalKey == LogicalKeyboardKey.escape) {
       if (widget.quote != null && widget.onCancelQuote != null) {
         widget.onCancelQuote!();
@@ -462,7 +478,7 @@ final class _DesktopComposerState extends State<DesktopComposer> {
     _input.removeListener(_onTextChanged);
     _focus.removeListener(_onFocusChanged);
     if (widget.draftFocus == null) _focus.dispose();
-    _input.dispose();
+    if (widget.draftController == null) _input.dispose();
     super.dispose();
   }
 
@@ -573,7 +589,7 @@ final class _DesktopComposerState extends State<DesktopComposer> {
       busy: widget.running,
       hasDraft: _hasDraft,
       sending: _sending,
-      canSend: _hasDraft && !_checkingFiles,
+      canSend: widget.canSubmit && _hasDraft && !_checkingFiles,
       sendButtonKey: const ValueKey('send-button'),
       interruptButtonKey: const ValueKey('interrupt-send-button'),
       interruptLabel: '打断并发送',

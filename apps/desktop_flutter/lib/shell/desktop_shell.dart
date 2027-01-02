@@ -113,6 +113,7 @@ final class DesktopShellState extends State<DesktopShell> {
   bool _boardForeground = false;
   String? _boardGroup;
   (String, int)? _boardJump;
+  String? _launcherBotId;
 
   String? _activePluginPageKey;
   List<UserPluginModel> _plugins = const [];
@@ -491,6 +492,7 @@ final class DesktopShellState extends State<DesktopShell> {
     if (oldWidget.window != widget.window || oldWidget.data != widget.data) {
       _boardGroup = null;
       _boardJump = null;
+      _launcherBotId = null;
       _boardBadge = null;
       _syncBoardTimer();
     }
@@ -754,6 +756,9 @@ final class DesktopShellState extends State<DesktopShell> {
                                   needsInputOpen: _needsInputOpen,
                                   onOpenNeedsInput: _toggleNeedsInput,
                                   onLaunch: newSession,
+                                  launcherOpen:
+                                      _extraView == DesktopExtraView.launcher &&
+                                      _activePluginPageKey == null,
                                   data: widget.data,
                                   worker: widget.worker,
                                   theme: widget.theme,

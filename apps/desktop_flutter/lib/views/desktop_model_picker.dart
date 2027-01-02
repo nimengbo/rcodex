@@ -94,6 +94,9 @@ final class DesktopModelPickerPopover extends StatefulWidget {
     this.triggerVariant = DesktopModelPickerTriggerVariant.ghost,
     this.inlineRuntimeControls = false,
     this.draftCatalog,
+    this.executorLabel,
+    this.executorPanel,
+    this.onModelChosen,
     this.onDismiss,
   });
 
@@ -110,6 +113,9 @@ final class DesktopModelPickerPopover extends StatefulWidget {
   final DesktopModelPickerTriggerVariant triggerVariant;
   final bool inlineRuntimeControls;
   final RuntimeModelCatalogModel? draftCatalog;
+  final Widget? executorLabel;
+  final VoidCallback? onModelChosen;
+  final Widget Function(VoidCallback close, Widget models)? executorPanel;
   final VoidCallback? onDismiss;
 
   @override
@@ -371,9 +377,12 @@ final class _DesktopModelPickerPopoverState
           ? option!.label
           : displayModel;
       return SessionDraftPopover(
-        width: 336,
+        width: widget.executorPanel == null ? 336 : 396,
         onClose: widget.onDismiss,
-        panel: (close) => _buildPopoverBody(context, close),
+        panel: (close) {
+          final models = _buildPopoverBody(context, close);
+          return widget.executorPanel?.call(close, models) ?? models;
+        },
         trigger: (open) => LayoutBuilder(
           builder: (context, box) {
             final compact = box.maxWidth < 190;
@@ -404,39 +413,43 @@ final class _DesktopModelPickerPopoverState
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (box.maxWidth >= 60) ...[
-                        DesktopModelBrandIcon(
-                          modelId: widget.value.model,
-                          provider: widget.value.provider,
-                          size: 14,
+                      if (widget.executorLabel case final label?)
+                        Flexible(child: label)
+                      else ...[
+                        if (box.maxWidth >= 60) ...[
+                          DesktopModelBrandIcon(
+                            modelId: widget.value.model,
+                            provider: widget.value.provider,
+                            size: 14,
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: DesktopType.caption.copyWith(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
                         ),
-                        const SizedBox(width: 6),
+                        if (!compact && effortLabel != null)
+                          Text(
+                            ' · $effortLabel',
+                            style: DesktopType.micro.copyWith(
+                              fontSize: 11,
+                              color: tokens.textMuted,
+                            ),
+                          ),
+                        if (!compact && isFast)
+                          DesktopIcon(
+                            DesktopGlyph.zap,
+                            size: 12,
+                            color: tokens.brandDot,
+                          ),
                       ],
-                      Flexible(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: DesktopType.caption.copyWith(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                      if (!compact && effortLabel != null)
-                        Text(
-                          ' · $effortLabel',
-                          style: DesktopType.micro.copyWith(
-                            fontSize: 11,
-                            color: tokens.textMuted,
-                          ),
-                        ),
-                      if (!compact && isFast)
-                        DesktopIcon(
-                          DesktopGlyph.zap,
-                          size: 12,
-                          color: tokens.brandDot,
-                        ),
                       if (box.maxWidth >= 40) ...[
                         const SizedBox(width: 6),
                         DesktopIcon(
@@ -732,6 +745,8 @@ final class _DesktopModelPickerPopoverState
                                               widget.value.reasoningEffort,
                                             )
                                         ? widget.value.reasoningEffort
+                                        : widget.executorPanel != null
+                                        ? null
                                         : (model.defaultReasoningEffort ??
                                               model
                                                   .supportedReasoningEfforts
@@ -756,6 +771,7 @@ final class _DesktopModelPickerPopoverState
                                             : null,
                                       ),
                                     );
+                                    widget.onModelChosen?.call();
                                     close();
                                   },
                                 ),

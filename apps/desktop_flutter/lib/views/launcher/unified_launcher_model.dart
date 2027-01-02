@@ -281,7 +281,7 @@ List<BotGroupModel> rankLauncherBotGroups(
   final rank = <String, int>{
     for (var i = 0; i < recentIds.length; i++) recentIds[i]: i,
   };
-  final copy = List<BotGroupModel>.from(groups);
+  final copy = groups.where((g) => g.enabled).toList();
   copy.sort((a, b) {
     final ra = rank[a.id];
     final rb = rank[b.id];

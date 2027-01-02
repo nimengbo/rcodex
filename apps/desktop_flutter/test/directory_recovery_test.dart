@@ -50,6 +50,7 @@ void main() {
         final gate = Completer<void>();
         var attempts = 0;
         var market = false;
+        var launcherConsumed = 0;
         String? selected;
         final rows = [
           if (populated)
@@ -124,6 +125,8 @@ void main() {
                     ),
                     '/taskbots' => DesktopTaskBotsView(
                       data: data,
+                      launcherBotId: populated ? 'b' : null,
+                      onLauncherBotOpened: () => launcherConsumed++,
                       foreground: false,
                       onInspect: (_) {},
                       onSelect: (e) {
@@ -167,6 +170,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(attempts, 2);
         if (populated) {
+          if (path == '/taskbots') {
+            expect(selected, 'b');
+            expect(launcherConsumed, 1);
+          }
           final rail = find.byType(DesktopTrailDirectory);
           final search = find.descendant(
             of: rail,

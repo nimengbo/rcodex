@@ -9,6 +9,7 @@ import '../gateway/desktop_data.dart';
 import '../gateway/desktop_gateway.dart';
 import '../platform/desktop_window.dart';
 import '../views/desktop_avatar_resolver.dart';
+import '../views/launcher/launcher_theme.dart';
 import '../views/plugins/plugin_host_overlay.dart';
 import 'desktop_shell_popovers.dart';
 import 'desktop_shell_prefs.dart';
@@ -48,6 +49,7 @@ final class DesktopShellNavigation extends StatefulWidget {
     required this.needsInputOpen,
     required this.onOpenNeedsInput,
     required this.onLaunch,
+    this.launcherOpen = false,
     required this.data,
     required this.worker,
     required this.theme,
@@ -71,6 +73,7 @@ final class DesktopShellNavigation extends StatefulWidget {
   final bool needsInputOpen;
   final VoidCallback onOpenNeedsInput;
   final VoidCallback onLaunch;
+  final bool launcherOpen;
   final DesktopData? data;
   final DesktopWorkerState worker;
   final ThemeMode theme;
@@ -168,6 +171,7 @@ final class _DesktopShellNavigationState extends State<DesktopShellNavigation> {
                         _LaunchButton(
                           expanded: expanded,
                           onTap: widget.onLaunch,
+                          selected: widget.launcherOpen,
                         ),
                         const SizedBox(height: 4),
                         _NeedsInputNavButton(

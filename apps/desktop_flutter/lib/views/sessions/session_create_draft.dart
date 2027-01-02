@@ -11,6 +11,7 @@ import '../../gateway/desktop_data.dart';
 import '../desktop_avatar_resolver.dart';
 import '../desktop_composer.dart';
 import '../desktop_model_picker.dart';
+import '../launcher/unified_launcher_model.dart';
 import 'session_cold_start_guide.dart';
 import 'session_draft_art.dart';
 import 'session_draft_popover.dart';
@@ -18,6 +19,22 @@ import 'session_draft_workspace.dart';
 import 'session_first_turn.dart';
 
 part 'session_draft_controls.dart';
+
+/// 仅侧栏「发起需求」提供额外的承接对象。会话页仍只使用模型选择器。
+typedef DraftLauncher = ({
+  LauncherDraft draft,
+  TextEditingController input,
+  FocusNode focus,
+  FocusOnKeyEventCallback onKey,
+  Widget? mentions,
+  VoidCallback insertMention,
+  Widget? label,
+  Widget Function(VoidCallback close, Widget models) panel,
+  bool ready,
+  int busyCount,
+  ValueChanged<LauncherDraft> update,
+  Future<void> Function(String, List<PendingSessionAttachmentModel>) send,
+});
 
 class SessionCreateDraft extends StatefulWidget {
   const SessionCreateDraft({
@@ -28,10 +45,12 @@ class SessionCreateDraft extends StatefulWidget {
     required this.onCreated,
     this.initialWorkspace,
     this.onStartEditing,
+    this.launcher,
     this.onOpenProviders,
     this.onBack,
   });
   final DesktopData data;
+  final DraftLauncher? launcher;
   final bool active;
   final List<String> recentWorkspaces;
   final String? initialWorkspace;
@@ -43,11 +62,16 @@ class SessionCreateDraft extends StatefulWidget {
 }
 
 class _SessionCreateDraftState extends State<SessionCreateDraft> {
-  final _focus = FocusNode();
+  late final _focus = widget.launcher?.focus ?? FocusNode();
   final _directory = OverlayPortalController();
   late String _workspace = widget.initialWorkspace?.trim() ?? '';
-  SessionType _type = SessionType.development;
-  DesktopPermissionMode _preferred = DesktopPermissionMode.auto;
+  late SessionType _type =
+      widget.launcher?.draft.sessionKind == LauncherSessionKind.assistant
+      ? SessionType.assistant
+      : SessionType.development;
+  late DesktopPermissionMode _preferred = widget.launcher == null
+      ? DesktopPermissionMode.auto
+      : DesktopPermissionMode.ask;
   RuntimeModelCatalogModel? _catalog;
   DesktopModelPickerValue? _model;
   SessionFirstTurn? _attempt;
@@ -56,9 +80,11 @@ class _SessionCreateDraftState extends State<SessionCreateDraft> {
   bool _missing = false;
   bool _loadFailed = false;
 
+  LauncherMode get _mode => widget.launcher?.draft.mode ?? LauncherMode.direct;
+  bool get _direct => _mode == LauncherMode.direct;
   bool get _development => _type == SessionType.development;
   bool get _cold =>
-      _catalog != null && !_catalog!.providers.any((p) => p.enabled);
+      _direct && _catalog != null && !_catalog!.providers.any((p) => p.enabled);
   List<RuntimeModelProviderModel> get _providers => [
     for (final p in _catalog?.providers ?? const <RuntimeModelProviderModel>[])
       if (p.enabled && p.capabilities.supportsSessionType(_type.wireValue)) p,
@@ -103,7 +129,12 @@ class _SessionCreateDraftState extends State<SessionCreateDraft> {
       if (_cold || _loadFailed) _load();
     }
     if (old.active && !widget.active) _focus.unfocus();
-    if (widget.initialWorkspace != old.initialWorkspace && _stage == null) {
+    if (old.launcher?.draft.mode != _mode && widget.launcher != null) {
+      _resetAttempt();
+    }
+    if (widget.launcher == null &&
+        widget.initialWorkspace != old.initialWorkspace &&
+        _stage == null) {
       _resetAttempt();
       _workspace = widget.initialWorkspace?.trim() ?? '';
       _type = SessionType.development;
@@ -137,7 +168,7 @@ class _SessionCreateDraftState extends State<SessionCreateDraft> {
       if (mounted) {
         setState(() {
           _loadFailed = true;
-          _error = '无法加载模型目录。';
+          if (_direct) _error = '无法加载模型目录。';
         });
       }
     }
@@ -176,12 +207,20 @@ class _SessionCreateDraftState extends State<SessionCreateDraft> {
       _type = type;
       _calibrate();
     });
+    final launcher = widget.launcher;
+    launcher?.update(
+      launcher.draft.copyWith(
+        sessionKind: _development
+            ? LauncherSessionKind.development
+            : LauncherSessionKind.assistant,
+      ),
+    );
   }
 
   @override
   void dispose() {
     _attempt?.dispose();
-    _focus.dispose();
+    if (widget.launcher == null) _focus.dispose();
     super.dispose();
   }
 
@@ -191,6 +230,24 @@ class _SessionCreateDraftState extends State<SessionCreateDraft> {
   ) async {
     final model = _model;
     if (_stage != null) throw const DraftSubmitRejected();
+    if (!_direct) {
+      final launcher = widget.launcher!;
+      if (!launcher.ready) throw const DraftSubmitRejected();
+      final target = _mode == LauncherMode.taskbot ? '智能体' : '协作群';
+      setState(() {
+        _error = null;
+        _stage = files.isEmpty ? '正在发送至$target…' : '正在上传附件…';
+      });
+      try {
+        await launcher.send(prompt, files);
+      } catch (_) {
+        if (mounted) setState(() => _error = '发送至$target失败，草稿已保留，请重试。');
+        throw const DraftSubmitRejected();
+      } finally {
+        if (mounted) setState(() => _stage = null);
+      }
+      return;
+    }
     if (model == null || (_development && _workspace.isEmpty)) {
       setState(() {
         _missing = model != null && _development && _workspace.isEmpty;
@@ -311,16 +368,25 @@ class _SessionCreateDraftState extends State<SessionCreateDraft> {
                   child: SingleChildScrollView(
                     primary: false,
                     reverse: true,
-                    clipBehavior: Clip.none,
+                    clipBehavior: Clip.hardEdge,
                     child: DesktopComposer(
                       data: widget.data,
                       draftFocus: _focus,
                       prefillText: _sample,
                       prefillNonce: _nonce,
                       onSend: _submit,
-                      hintText: _development
-                          ? '描述任务或粘贴图片，Enter 启动会话…'
-                          : '输入问题或粘贴附件，Enter 开始对话…',
+                      draftController: widget.launcher?.input,
+                      onDraftKey: widget.launcher?.onKey,
+                      canSubmit: widget.launcher?.ready ?? true,
+                      hintText: switch (_mode) {
+                        LauncherMode.taskbot => '给该智能体下达任务或粘贴附件，Enter 发送…',
+                        LauncherMode.botgroup =>
+                          '向协作群发布需求，输入 @ 可指定成员，Enter 发送…',
+                        LauncherMode.direct =>
+                          _development
+                              ? '描述任务或粘贴图片，Enter 启动会话…'
+                              : '输入问题或粘贴附件，Enter 开始对话…',
+                      },
                       draftBuilder: (parts) {
                         // 空列表也能直接输入。首个文字或附件落下后保留独立草稿标签。
                         if (parts.hasDraft && widget.onStartEditing != null) {
