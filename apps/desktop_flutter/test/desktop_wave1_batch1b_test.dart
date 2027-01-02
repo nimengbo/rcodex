@@ -389,7 +389,10 @@ void main() {
         MaterialApp(
           theme: rcodexDesktopTheme(Brightness.light),
           home: MediaQuery(
-            data: const MediaQueryData(disableAnimations: true),
+            data: const MediaQueryData(
+              size: Size(800, 600),
+              disableAnimations: true,
+            ),
             child: Scaffold(
               body: StatefulBuilder(
                 builder: (context, setState) => DesktopUnifiedLauncherView(
@@ -399,9 +402,7 @@ void main() {
                   initialBots: const [
                     TaskBotModel(id: 'b1', name: '助手A', enabled: true),
                   ],
-                  initialGroups: const [
-                    BotGroupModel(id: 'g1', name: '研发群'),
-                  ],
+                  initialGroups: const [BotGroupModel(id: 'g1', name: '研发群')],
                   onDraftChanged: (next) => setState(() => draft = next),
                   onPrefsChanged: (_) {},
                   onOpenedSession: (_) {},
@@ -415,10 +416,28 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('你想推进什么？'), findsOneWidget);
-      await tester.tap(find.text('智能体'));
+      final executor = find.byKey(const ValueKey('draft-executor'));
+      expect(find.text('智能体'), findsNothing);
+      Future<void> openTab(String tab) async {
+        await tester.tap(executor);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(tab));
+        await tester.pumpAndSettle();
+      }
+
+      await openTab('智能体');
+      expect(draft.mode, LauncherMode.direct);
+      await tester.tap(find.byKey(const ValueKey('executor-b1')));
       await tester.pumpAndSettle();
+      expect(draft.mode, LauncherMode.taskbot);
+      expect(find.text('工作目录'), findsNothing);
+      expect(find.text('助手A', findRichText: true), findsOneWidget);
+      await openTab('协作群');
+      await tester.tap(find.byKey(const ValueKey('executor-g1')));
+      await tester.pumpAndSettle();
+      expect(draft.mode, LauncherMode.botgroup);
       expect(draft.prompt, '保留草稿');
-      expect(find.text('助手A'), findsOneWidget);
+      expect(find.byTooltip('提及成员'), findsOneWidget);
     });
 
     testWidgets('LocalFilesView 与 QuoteToChatPopover 渲染正常', (tester) async {

@@ -65,8 +65,16 @@ extension _DesktopShellContent on DesktopShellState {
             _newSession = entry;
             _select(DesktopSection.sessions);
           },
-          onOpenedTaskBot: (_) => _select(DesktopSection.bots),
-          onOpenedBotGroup: (_) => _select(DesktopSection.groups),
+          onOpenedTaskBot: (id) {
+            _launcherBotId = id;
+            _select(DesktopSection.bots);
+          },
+          onOpenedBotGroup: (id) {
+            _boardJump = (id, 0);
+            _select(DesktopSection.groups);
+          },
+          onOpenTaskBots: () => _select(DesktopSection.bots),
+          onOpenGroups: () => _select(DesktopSection.groups),
           onOpenMarketplace: () => _selectExtra(DesktopExtraView.templates),
           onOpenProviders: () => _select(DesktopSection.providers),
         ),
@@ -243,6 +251,8 @@ extension _DesktopShellContent on DesktopShellState {
         }),
       ),
       DesktopSection.bots => DesktopTaskBotsView(
+        launcherBotId: _launcherBotId,
+        onLauncherBotOpened: () => _launcherBotId = null,
         onOpenMarketplace: () => _selectExtra(DesktopExtraView.templates),
         key: ObjectKey(data),
         data: data,

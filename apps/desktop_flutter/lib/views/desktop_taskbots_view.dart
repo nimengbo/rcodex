@@ -64,6 +64,8 @@ final class DesktopTaskBotsView extends StatefulWidget {
     this.onToggleDirectory,
     this.onOpenMarketplace,
     this.onOpenBotGroup,
+    this.launcherBotId,
+    this.onLauncherBotOpened,
   });
 
   final DesktopData data;
@@ -74,6 +76,8 @@ final class DesktopTaskBotsView extends StatefulWidget {
   final VoidCallback? onToggleDirectory;
   final VoidCallback? onOpenMarketplace;
   final ValueChanged<String>? onOpenBotGroup;
+  final String? launcherBotId;
+  final VoidCallback? onLauncherBotOpened;
 
   @override
   State<DesktopTaskBotsView> createState() => _DesktopTaskBotsViewState();
@@ -82,6 +86,7 @@ final class DesktopTaskBotsView extends StatefulWidget {
 class _DesktopTaskBotsViewState extends State<DesktopTaskBotsView> {
   List<TaskBotModel>? _bots;
   TaskBotModel? _selectedBot;
+  String? _pendingLauncherBot;
   _TaskBotTab _tab = _TaskBotTab.chat;
   bool _showingModelGroups = false;
   final Map<String, String> _drafts = {};
@@ -151,6 +156,7 @@ class _DesktopTaskBotsViewState extends State<DesktopTaskBotsView> {
   @override
   void initState() {
     super.initState();
+    _pendingLauncherBot = widget.launcherBotId;
     _searchFocus.addListener(_onSearchFocusChanged);
     QuoteToChatBus.shared.addListener(_applyPendingQuoteIfReady);
     _prefs.restore().then((_) {
@@ -204,6 +210,12 @@ class _DesktopTaskBotsViewState extends State<DesktopTaskBotsView> {
     final endpointChanged =
         oldWidget.data.endpoint.baseUrl != widget.data.endpoint.baseUrl ||
         oldWidget.data.endpoint.token != widget.data.endpoint.token;
+    if (endpointChanged ||
+        (!oldWidget.foreground &&
+            widget.foreground &&
+            widget.launcherBotId != null)) {
+      _pendingLauncherBot = widget.launcherBotId;
+    }
     if (endpointChanged) {
       _clearWriters();
       _bots = null;
@@ -315,12 +327,18 @@ class _DesktopTaskBotsViewState extends State<DesktopTaskBotsView> {
           else
             item,
       ];
-      final currentId = _selectedBot?.id;
+      final currentId = _pendingLauncherBot ?? _selectedBot?.id;
       final selected =
           bots.where((b) => b.id == currentId).firstOrNull ?? bots.firstOrNull;
       setState(() {
         _bots = bots;
         _selectedBot = selected;
+        if (_pendingLauncherBot != null) {
+          _pendingLauncherBot = null;
+          _tab = _TaskBotTab.chat;
+          _showingModelGroups = false;
+          widget.onLauncherBotOpened?.call();
+        }
         _failed = false;
       });
       widget.onSelect(selected == null ? null : _botToEntry(selected));

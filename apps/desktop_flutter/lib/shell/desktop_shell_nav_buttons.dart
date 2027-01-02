@@ -1,16 +1,23 @@
 part of 'desktop_shell_nav.dart';
 
 final class _LaunchButton extends StatelessWidget {
-  const _LaunchButton({required this.expanded, required this.onTap});
-  final bool expanded;
+  const _LaunchButton({
+    required this.expanded,
+    required this.selected,
+    required this.onTap,
+  });
+  final bool expanded, selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final tokens = RcodexDesktopTokens.of(context);
+    final tokens = selected
+        ? launcherTokens(context)
+        : RcodexDesktopTokens.of(context);
     final child = expanded
         ? DesktopSurface(
             elevation: DesktopElevation.l3,
+            color: selected ? tokens.primary : null,
             radius: DesktopRadius.xl,
             onTap: onTap,
             child: SizedBox(
@@ -22,7 +29,7 @@ final class _LaunchButton extends StatelessWidget {
                     DesktopIcon(
                       DesktopGlyph.plus,
                       size: 16,
-                      color: tokens.brandDot,
+                      color: selected ? tokens.onPrimary : tokens.brandDot,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -33,7 +40,9 @@ final class _LaunchButton extends StatelessWidget {
                         style: DesktopType.ui.copyWith(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
-                          color: tokens.textPrimary,
+                          color: selected
+                              ? tokens.onPrimary
+                              : tokens.textPrimary,
                         ),
                       ),
                     ),
@@ -45,6 +54,7 @@ final class _LaunchButton extends StatelessWidget {
         : Center(
             child: DesktopSurface(
               elevation: DesktopElevation.l3,
+              color: selected ? tokens.primary : null,
               radius: DesktopRadius.xl,
               onTap: onTap,
               child: SizedBox.square(
@@ -53,7 +63,7 @@ final class _LaunchButton extends StatelessWidget {
                   child: DesktopIcon(
                     DesktopGlyph.plus,
                     size: 16,
-                    color: tokens.brandDot,
+                    color: selected ? tokens.onPrimary : tokens.brandDot,
                   ),
                 ),
               ),

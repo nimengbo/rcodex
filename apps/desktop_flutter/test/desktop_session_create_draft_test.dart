@@ -13,10 +13,14 @@ import 'package:http/testing.dart';
 import 'package:rcodex_desktop/gateway/desktop_data.dart';
 import 'package:rcodex_desktop/views/desktop_avatar_resolver.dart';
 import 'package:rcodex_desktop/views/desktop_model_picker.dart';
+import 'package:rcodex_desktop/views/launcher/unified_launcher_model.dart';
+import 'package:rcodex_desktop/views/launcher/unified_launcher_view.dart';
 import 'package:rcodex_desktop/views/sessions/session_create_draft.dart';
 import 'package:rcodex_desktop/views/sessions/session_first_turn.dart';
 import 'package:rcodex_protocol/contracts/gateway_api_environment.dart';
 import 'package:rcodex_protocol/models/auth_config.dart';
+import 'package:rcodex_protocol/models/botgroup.dart';
+import 'package:rcodex_protocol/models/taskbot.dart';
 import 'package:rcodex_protocol/models/session_attachment.dart';
 import 'package:rcodex_protocol/models/session_type.dart';
 import 'package:rcodex_protocol/services/gateway_api.dart';
@@ -101,10 +105,14 @@ void main() {
   final send = find.byKey(const ValueKey('send-button'));
   final requests = <Map<String, dynamic>>[];
   int configured = 0;
+  var draft = const LauncherDraft();
+  String? opened;
+  final executor = find.byKey(const ValueKey('draft-executor'));
   Future<void> show(
     WidgetTester tester, {
     Size size = const Size(1440, 900),
     Brightness brightness = Brightness.light,
+    bool global = false,
     bool cold = false,
     bool fail = false,
     String? seed,
@@ -114,6 +122,8 @@ void main() {
     tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
     requests.clear();
+    draft = LauncherDraft(workspacePath: seed ?? '');
+    opened = null;
     DesktopAccountProfileCache.put(
       _ep,
       const DesktopResolvedAccountAvatar(displayName: '小林'),
@@ -124,6 +134,10 @@ void main() {
       switch (r.url.path) {
         case '/models':
           return _json({'providers': cold ? [] : _sources});
+        case '/botgroups/g1/messages':
+        case '/taskbots/b1/chat/messages':
+          requests.add(jsonDecode(r.body));
+          return _json({}, fail ? 500 : 200);
         case '/sessions':
           requests.add(jsonDecode(r.body));
           return _json({
@@ -155,19 +169,56 @@ void main() {
               data: MediaQueryData(size: size, disableAnimations: true),
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
-                  size.width >= 1024 ? 488 : 64,
-                  40,
+                  size.width >= 1024 ? (global ? 200 : 488) : 64,
+                  global ? 0 : 40,
                   0,
                   28,
                 ),
-                child: SessionCreateDraft(
-                  data: data,
-                  active: true,
-                  initialWorkspace: seed,
-                  recentWorkspaces: recent,
-                  onOpenProviders: () => configured++,
-                  onCreated: (_) {},
-                ),
+                child: global
+                    ? StatefulBuilder(
+                        builder: (_, update) => DesktopUnifiedLauncherView(
+                          data: data,
+                          draft: draft,
+                          prefs: const LauncherPrefs(),
+                          onDraftChanged: (next) => update(() => draft = next),
+                          onPrefsChanged: (_) {},
+                          onOpenedTaskBot: (id) => opened = id,
+                          onOpenedBotGroup: (id) => opened = id,
+                          onOpenedSession: (entry) => opened = entry.id,
+                          initialBots: const [
+                            TaskBotModel(
+                              id: 'b1',
+                              name: '助手A',
+                              enabled: true,
+                              description: '研发',
+                            ),
+                            TaskBotModel(id: 'b2', name: '禁用', enabled: false),
+                          ],
+                          initialGroups: const [
+                            BotGroupModel(
+                              id: 'g1',
+                              name: '研发群',
+                              stats: BotGroupStatsModel(activeWorkerCount: 2),
+                              members: [
+                                BotGroupMemberModel(
+                                  botId: 'b1',
+                                  handle: 'alice',
+                                  name: '小林',
+                                ),
+                              ],
+                            ),
+                          ],
+                          onOpenProviders: () => configured++,
+                        ),
+                      )
+                    : SessionCreateDraft(
+                        data: data,
+                        active: true,
+                        initialWorkspace: seed,
+                        recentWorkspaces: recent,
+                        onOpenProviders: () => configured++,
+                        onCreated: (_) {},
+                      ),
               ),
             ),
           ),
@@ -177,7 +228,98 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> selectTarget(WidgetTester tester, String tab, String id) async {
+    await tester.tap(executor);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(tab));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('executor-$id')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('全局入口切换群与模型保持正文，提及确认不误发，执勤中排队', (tester) async {
+    await show(tester, global: true, size: const Size(1024, 680));
+    await tester.enterText(input, '帮我分析');
+    await selectTarget(tester, '协作群', 'g1');
+    expect(find.text('2 位成员执勤中 · 自动排队'), findsOneWidget);
+    expect(find.text('工作目录'), findsNothing);
+    expect(draft.prompt, '帮我分析');
+    await tester.enterText(input, '帮我分析 @ali');
+    await tester.pumpAndSettle();
+    expect(find.text('小林 (@alice)'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(requests, isEmpty);
+    expect(tester.widget<TextField>(input).controller!.text, '帮我分析 @alice ');
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(requests.single['deliveryMode'], 'queue');
+    expect(requests.single['mentions'], ['alice']);
+    expect(opened, 'g1');
+    expect(draft.prompt, isEmpty);
+    expect(find.text('同步进度与阻塞点'), findsOneWidget);
+    await tester.tap(executor);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('模型对话'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Claude Opus 5.5'));
+    await tester.pumpAndSettle();
+    expect(draft.mode, LauncherMode.direct);
+    expect(find.text('工作目录'), findsOneWidget);
+  });
+
+  testWidgets('极窄窗口无模型仍能搜索并选择智能体，发送失败保留原稿', (tester) async {
+    await show(
+      tester,
+      global: true,
+      cold: true,
+      fail: true,
+      size: const Size(430, 490),
+    );
+    await tester.tap(executor);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('智能体'));
+    await tester.pumpAndSettle();
+    final search = find.byKey(const ValueKey(LauncherMode.taskbot));
+    await tester.enterText(search, '禁用');
+    await tester.pumpAndSettle();
+    expect(find.text('未找到匹配的智能体'), findsOneWidget);
+    await tester.enterText(search, '研发');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('executor-b1')));
+    await tester.pumpAndSettle();
+    expect(find.text('汇总待办与下一步'), findsOneWidget);
+    await tester.tap(find.text('汇总待办与下一步'));
+    await tester.pumpAndSettle();
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(requests.single['content'], '汇总待办与下一步');
+    expect(opened, isNull);
+    expect(tester.widget<TextField>(input).controller!.text, '汇总待办与下一步');
+    expect(find.textContaining('发送至智能体失败'), findsOneWidget);
+  });
+
   for (final brightness in Brightness.values) {
+    testWidgets('发起需求复用双锚点画布与权限，执行对象弹层只在全局显示 $brightness', (tester) async {
+      await show(tester, global: true, brightness: brightness, seed: '/demo');
+      expect(tester.getRect(cockpit), const Rect.fromLTWH(460, 686, 720, 168));
+      expect(find.text('询问授权'), findsOneWidget);
+      expect(find.text('智能体'), findsNothing);
+      await tester.tap(executor);
+      await tester.pumpAndSettle();
+      expect(find.text('模型对话'), findsOneWidget);
+      expect(find.text('智能体'), findsOneWidget);
+      expect(find.text('协作群'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('审阅未提交改动风险'));
+      await tester.pumpAndSettle();
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(requests.single['workspacePath'], '/demo');
+      expect(requests.single['permissionMode'], 'ask');
+      expect(opened, 's');
+    });
     if (output.isNotEmpty) {
       testWidgets('新建会话五帧 ${brightness.name}', (tester) async {
         final shadows = debugDisableShadows;
@@ -218,6 +360,14 @@ void main() {
           }
           await tester.tap(find.text('日常助手'));
           await capture('assistant');
+          await show(tester, brightness: brightness, global: true);
+          await capture('global');
+          await tester.tap(executor);
+          await capture('global-models');
+          await tester.tap(find.text('智能体'));
+          await capture('global-bots');
+          await tester.tap(find.text('协作群'));
+          await capture('global-groups');
         } finally {
           debugDisableShadows = shadows;
         }
