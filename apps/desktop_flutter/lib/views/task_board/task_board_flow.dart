@@ -44,7 +44,10 @@ class _FlowConnector extends CustomPainter {
 extension _BoardFlow on _BoardState {
   Widget flowBody() {
     final visible = visibleLanes(lanes, focus: focus, showAll: allLanes);
-    final reduce = shouldShedFlowGpuLoad(visible);
+    final reduce =
+        shouldShedFlowGpuLoad(visible) ||
+        MediaQuery.disableAnimationsOf(context) ||
+        !TickerMode.valuesOf(context).enabled;
     return Column(
       children: [
         Padding(
@@ -131,128 +134,134 @@ extension _BoardFlow on _BoardState {
                       horizontal: 12,
                       vertical: 5,
                     ),
-                    child: DesktopSurface(
-                      elevation: DesktopElevation.l2,
-                      padding: const EdgeInsets.all(10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 8,
-                        children: [
-                          Row(
-                            spacing: 8,
-                            children: [
-                              DecoratedBox(
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: tokens
-                                      .semantic(_tone(lane.urgent.status))
-                                      .base,
-                                ),
-                                child: const SizedBox.square(dimension: 6),
-                              ),
-                              Expanded(
-                                child: Text(
-                                  lane.primary.groupName,
-                                  style: DesktopType.caption,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              Text(
-                                relativeTime(
-                                  lane.time > 0
-                                      ? DateTime.fromMillisecondsSinceEpoch(
-                                          lane.time,
-                                        )
-                                      : null,
-                                ),
-                                style: DesktopType.caption.copyWith(
-                                  color: tokens.textMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
+                    child: landing(
+                      terminal,
+                      DesktopSurface(
+                        elevation: DesktopElevation.l2,
+                        padding: const EdgeInsets.all(10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 8,
+                          children: [
+                            Row(
+                              spacing: 8,
                               children: [
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  spacing: 8,
-                                  children: [
-                                    for (final task in lane.tasks)
-                                      Row(
-                                        children: [
-                                          SizedBox(
-                                            width: 180,
-                                            child: InkWell(
-                                              onTapUp: (event) => select(
-                                                task,
-                                                event.globalPosition,
-                                              ),
-                                              child: Padding(
-                                                padding: const EdgeInsets.all(
-                                                  8,
-                                                ),
-                                                child: Text(
-                                                  task.title,
-                                                  maxLines: 2,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: DesktopType.ui,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                          track(
-                                            task,
-                                            lane.before(task),
-                                            reduce,
-                                            'before',
-                                            end: merge == null
-                                                ? terminal
-                                                : null,
-                                          ),
-                                        ],
-                                      ),
-                                  ],
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: tokens
+                                        .semantic(_tone(lane.urgent.status))
+                                        .base,
+                                  ),
+                                  child: const SizedBox.square(dimension: 6),
                                 ),
-                                if (merge != null) ...[
-                                  const DesktopIcon(DesktopGlyph.arrowRight),
-                                  InkWell(
-                                    onTapUp: (event) => select(
-                                      lane.primary,
-                                      event.globalPosition,
-                                    ),
-                                    child: DesktopBadge(
-                                      merge.label.isEmpty
-                                          ? '合并推进'
-                                          : merge.label,
-                                      leading: const DesktopIcon(
-                                        DesktopGlyph.gitBranch,
-                                        size: 12,
-                                      ),
-                                    ),
+                                Expanded(
+                                  child: Text(
+                                    lane.primary.groupName,
+                                    style: DesktopType.caption,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
-                                  track(
-                                    lane.primary,
-                                    lane.shared,
-                                    reduce,
-                                    'after',
-                                    end: terminal,
+                                ),
+                                Text(
+                                  relativeTime(
+                                    lane.time > 0
+                                        ? DateTime.fromMillisecondsSinceEpoch(
+                                            lane.time,
+                                          )
+                                        : null,
                                   ),
-                                ],
-                                DesktopBadge(
-                                  terminal.status == BoardStatus.attention
-                                      ? attentionLabel(terminal.reason)
-                                      : terminal.status.label,
-                                  tone: failed
-                                      ? DesktopTone.danger
-                                      : _tone(terminal.status),
+                                  style: DesktopType.caption.copyWith(
+                                    color: tokens.textMuted,
+                                  ),
                                 ),
                               ],
                             ),
-                          ),
-                        ],
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    spacing: 8,
+                                    children: [
+                                      for (final task in lane.tasks)
+                                        Row(
+                                          children: [
+                                            SizedBox(
+                                              width: 180,
+                                              child: InkWell(
+                                                onTapUp: (event) => select(
+                                                  task,
+                                                  event.globalPosition,
+                                                ),
+                                                child: Padding(
+                                                  padding: const EdgeInsets.all(
+                                                    8,
+                                                  ),
+                                                  child: Text(
+                                                    task.title,
+                                                    maxLines: 2,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: DesktopType.ui,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                            track(
+                                              task,
+                                              lane.before(task),
+                                              reduce,
+                                              'before',
+                                              end: merge == null
+                                                  ? terminal
+                                                  : null,
+                                            ),
+                                          ],
+                                        ),
+                                    ],
+                                  ),
+                                  if (merge != null) ...[
+                                    const DesktopIcon(DesktopGlyph.arrowRight),
+                                    InkWell(
+                                      onTapUp: (event) => select(
+                                        lane.primary,
+                                        event.globalPosition,
+                                      ),
+                                      child: DesktopBadge(
+                                        merge.label.isEmpty
+                                            ? '合并推进'
+                                            : merge.label,
+                                        leading: const DesktopIcon(
+                                          DesktopGlyph.gitBranch,
+                                          size: 12,
+                                        ),
+                                      ),
+                                    ),
+                                    track(
+                                      lane.primary,
+                                      lane.shared,
+                                      reduce,
+                                      'after',
+                                      end: terminal,
+                                    ),
+                                  ],
+                                  if (terminal.canResume)
+                                    resumeButton(terminal, compact: true),
+                                  DesktopBadge(
+                                    terminal.status == BoardStatus.attention
+                                        ? attentionLabel(terminal.reason)
+                                        : terminal.status.label,
+                                    tone: failed
+                                        ? DesktopTone.danger
+                                        : _tone(terminal.status),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),

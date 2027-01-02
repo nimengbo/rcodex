@@ -26,6 +26,7 @@ export interface BoardTaskStep {
   roleLabel: string;
   avatar?: TaskBotAvatarConfig;
   state: BoardStepState;
+  permissionDenied?: boolean;
   seq?: number;
   /** 该步骤真实执行/落盘时间（ISO 8601） */
   at?: string;
@@ -53,7 +54,31 @@ export interface BotGroupTaskCallbackState {
   receipts?: import("./botgroup-task-callback.js").CallbackReceipt[];
 }
 
+export type BoardTaskResumeBlockReason =
+  | "already_running" | "already_done" | "ignored" | "waiting_user" | "unclaimed"
+  | "group_disabled" | "no_available_member" | "permission_denied" | "uncertain_handoff"
+  | "manually_settled" | "extension_limit_reached";
+export type BoardTaskResumeStrategy = "retry_synthesis" | "continue_task";
+
+export interface ResumeTaskBoardTaskResponse {
+  ok: true;
+  resumed: true;
+  deduped?: boolean;
+  strategy: BoardTaskResumeStrategy;
+  groupId: string;
+  taskId: string;
+  rootSeq: number;
+  messageSeq: number;
+  task: BotGroupBoardTask;
+  boardVersion: number;
+  serverBootId: string;
+}
+
 export interface BotGroupBoardTask {
+  /** 仅在实时投影计算，不持久化资格。 */
+  canResume?: boolean;
+  resumeBlockReason?: BoardTaskResumeBlockReason;
+  resumeStrategy?: BoardTaskResumeStrategy;
   id: string;
   groupId: string;
   groupName: string;
@@ -130,6 +155,8 @@ export interface BotGroupTaskBoardActiveMember {
 }
 
 export interface BotGroupTaskBoardResponse {
+  boardVersion?: number;
+  serverBootId?: string;
   ok: true;
   generatedAt: string;
   summary: BotGroupTaskBoardSummary;
@@ -150,6 +177,7 @@ export interface BotGroupTaskBoardBadgeResponse {
 }
 
 export interface BoardMemberProfile {
+  enabled?: boolean;
   botId: string;
   name: string;
   isLead: boolean;

@@ -75,6 +75,7 @@ int compareBoardTasks(BoardTask first, BoardTask second) {
 String attentionLabel(String reason) => switch (reason) {
   'waiting_user' => '待拍板',
   'error_interrupted' => '已中断',
+  'partial_cancelled' => '部分完成，待核对',
   'unclaimed' => '无人认领',
   _ => '待关注',
 };
@@ -149,6 +150,7 @@ class BoardLane {
             const reasons = {
               'waiting_user': 0,
               'error_interrupted': 1,
+              'partial_cancelled': 1,
               'unclaimed': 2,
             };
             final reason = (reasons[first.reason] ?? 9).compareTo(
@@ -210,3 +212,31 @@ bool shouldShedFlowGpuLoad(List<BoardLane> lanes) =>
         .take(3)
         .length >=
     3;
+
+class BoardClock {
+  String? _boot;
+  int _version = -1;
+  DateTime? _generated;
+  final _retired = <String>{};
+
+  bool accept(TaskBoardVersion value) {
+    final boot = value.serverBootId;
+    final version = value.boardVersion;
+    final generated = value.generatedAt;
+    if (boot != null && boot.isNotEmpty && version != null) {
+      if (_retired.contains(boot)) return false;
+      if (boot != _boot) {
+        if (_boot != null) _retired.add(_boot!);
+        _boot = boot;
+        _version = -1;
+        _generated = null;
+      }
+      if (version < _version) return false;
+      _version = version;
+    } else if (generated != null) {
+      if (_generated != null && generated.isBefore(_generated!)) return false;
+      _generated = generated;
+    }
+    return true;
+  }
+}

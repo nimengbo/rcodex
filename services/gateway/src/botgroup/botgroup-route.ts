@@ -76,7 +76,7 @@ function toErrorResponse(error: unknown): BotGroupRouteResponse {
     };
   }
   if (error instanceof BotGroupValidationError &&
-      (error.code.startsWith("botgroup_todo_") || error.code === "botgroup_busy_confirm_required" || error.code === "botgroup_review_conflict")) {
+      (error.code.startsWith("botgroup_task_") || error.code.startsWith("botgroup_todo_") || error.code === "botgroup_busy_confirm_required" || error.code === "botgroup_review_conflict")) {
     return { status: error.statusCode, body: { ok: false, error: error.code, message: error.message, ...error.details } };
   }
   if (error instanceof BotGroupValidationError || error instanceof TaskBotValidationError) {
@@ -428,6 +428,18 @@ export async function handleBotGroupRoute(
       const groupId = assertValidGroupId(decodeURIComponent(callbackMatch[1]!));
       const result = await service.taskCallbacks.manual(groupId, asRecord(await request.readBody(64 * 1024)));
       return { status: 200, body: { ok: true, ...result } };
+    }
+
+    const boardResume = normalized.match(/^\/botgroups\/([^/]+)\/task-board\/tasks\/([^/]+)\/resume$/);
+    if (boardResume && method === "POST") {
+      const groupId = assertValidGroupId(decodeURIComponent(boardResume[1]!));
+      const taskId = decodeURIComponent(boardResume[2]!).trim();
+      const body = asRecord((await request.readBody(8 * 1024)) ?? {});
+      const result = await service.resumeTaskBoardTask(groupId, taskId, {
+        clientRequestId: body.clientRequestId,
+        expectedUpdatedAt: body.expectedUpdatedAt,
+      });
+      return { status: 200, body: result };
     }
 
     const boardTaskMatch = normalized.match(/^\/botgroups\/([^/]+)\/task-board\/tasks\/([^/]+)$/);

@@ -1,5 +1,6 @@
 import type {
   BoardStepState,
+  BoardVersion,
   BoardTaskAttentionReason,
   BoardTaskColumnStatus,
   BoardTaskStep,
@@ -950,4 +951,56 @@ export function boardDuty(
   const busy = roster.filter((member) => member.assignment).length
   const lit = busy ? Math.max(1, Math.round((10 * busy) / roster.length)) : 0
   return { roster, busy, lit }
+}
+
+// WS、写响应和查询共用同一版本下限。进程重启后拒绝旧进程迟到的响应。
+export class BoardClock {
+  private boot = ""
+  private retired = new Set<string>()
+  private version = -1
+  private generated = 0
+
+  accept({ serverBootId, boardVersion, generatedAt }: BoardVersion): boolean {
+    if (serverBootId && typeof boardVersion === "number" && Number.isFinite(boardVersion)) {
+      if (this.retired.has(serverBootId)) return false
+      if (this.boot !== serverBootId) {
+        if (this.boot) this.retired.add(this.boot)
+        this.boot = serverBootId
+        this.version = -1
+        this.generated = 0
+      }
+      if (boardVersion < this.version) return false
+      this.version = boardVersion
+    } else if (generatedAt) {
+      const at = Date.parse(generatedAt)
+      if (Number.isFinite(at)) {
+        if (at < this.generated) return false
+        this.generated = at
+      }
+    }
+    return true
+  }
+}
+
+export function resumeFailure(code: string, reason?: unknown) {
+  if (code === "botgroup_not_found" || code === "botgroup_task_not_found") {
+    return { message: "原会话已不存在，无法继续", missing: true }
+  }
+  const messages: Record<string, string> = {
+    botgroup_task_waiting_user: "还有待拍板事项，请先在会话中确认",
+    botgroup_task_resume_forbidden: "权限受限，请先在会话中检查权限与工作目录",
+    botgroup_group_disabled: "协作群已禁用，无法继续",
+    botgroup_task_resume_unavailable: "当前服务繁忙，请稍后重试",
+    botgroup_busy: "当前服务繁忙，请稍后重试",
+    botgroup_ledger_unavailable: "当前服务繁忙，请稍后重试",
+    botgroup_task_not_resumable: "任务状态已变化，请打开会话核对",
+    uncertain_handoff: "交棒状态待核对，请打开会话确认",
+    extension_limit_reached: "已达到顺延上限，请在会话中补充具体指令",
+    no_available_member: "暂无可用成员，请检查群成员设置",
+  }
+  const key = typeof reason === "string" && Object.hasOwn(messages, reason) ? reason : code
+  return {
+    message: Object.hasOwn(messages, key) ? messages[key] : "未能继续任务，请重试或打开会话查看",
+    missing: false,
+  }
 }

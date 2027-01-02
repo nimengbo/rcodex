@@ -32,6 +32,55 @@ extension TaskBoardGatewayApi on GatewayApi {
         await scheduleRequest(config, '/botgroups/task-board/badge'),
       );
 
+  Future<TaskResumeResult> resumeTaskBoardTask(
+    AuthConfig config,
+    BoardTask task, {
+    required String clientRequestId,
+  }) async {
+    final effective = await resolver.resolve(config).timeout(requestTimeout);
+    final response = await environment.httpClient
+        .post(
+          GatewayEndpoint.buildHttpUri(
+            effective,
+            '/botgroups/${Uri.encodeComponent(task.groupId)}/task-board/tasks/${Uri.encodeComponent(task.id)}/resume',
+          ),
+          headers: {
+            'Authorization': 'Bearer ${effective.token}',
+            'Content-Type': 'application/json',
+            'X-Rcodex-Provider-Id': ?providerId,
+          },
+          body: jsonEncode({
+            'clientRequestId': clientRequestId,
+            'expectedUpdatedAt': ?task.updatedAt?.toUtc().toIso8601String(),
+          }),
+        )
+        .timeout(requestTimeout);
+    final data = jsonDecode(utf8.decode(response.bodyBytes));
+    if (data is! Map<String, dynamic>) throw const FormatException('任务响应无效');
+    final code = data['error']?.toString();
+    final conflict =
+        response.statusCode == 409 && code == 'botgroup_task_already_running';
+    if (!conflict &&
+        (response.statusCode < 200 ||
+            response.statusCode >= 300 ||
+            data['ok'] != true)) {
+      throw GatewayApiException(
+        message: '未能继续任务',
+        statusCode: response.statusCode,
+        code: code,
+        busyReason: data['reason']?.toString(),
+      );
+    }
+    final result = TaskResumeResult.fromJson(data, alreadyRunning: conflict);
+    final updated = result.task;
+    if (updated == null
+        ? !conflict
+        : updated.id != task.id || updated.groupId != task.groupId) {
+      throw const FormatException('任务响应不匹配');
+    }
+    return result;
+  }
+
   Future<TaskAction> mutateTaskBoardTask(
     AuthConfig config,
     BoardTask task,

@@ -8,6 +8,7 @@ import type { BotGroupStore } from "./botgroup-store.js";
 import {
   closeSettledBoardSteps,
   extractLedgerTaskBoardSnapshots,
+  isInterruptedTask,
   overlayTaskBoardRuntimeState,
   projectGroupTaskBoardIncremental,
   reconcileBoardTaskWithLedger,
@@ -105,7 +106,7 @@ export interface BotGroupTaskBoardStoreDeps {
   ) => void;
   /** 僵死 running 台账超时降级阈值（默认 10 分钟，供单测注入覆盖）。 */
   staleRunningMs?: number;
-  onBoardChanged?: (groupId: string) => void;
+  onBoardChanged?: (groupId: string, boardVersion: number) => void;
   now?: () => Date;
 }
 
@@ -119,6 +120,19 @@ export class BotGroupTaskBoardStore {
   private readonly boardsByGroup = new Map<string, BotGroupTaskBoardFile>();
   private readonly fallbackLedgerSnapshotsByGroup = new Map<string, ReadonlyMap<number, LedgerTaskBoardSnapshot>>();
   private readonly writeQueues = new Map<string, Promise<unknown>>();
+  private readonly pendingEmitGroups = new Set<string>();
+  private boardVersion = 0;
+  readonly serverBootId = randomUUID();
+
+  get version() {
+    return { boardVersion: this.boardVersion, serverBootId: this.serverBootId };
+  }
+
+  private boardChanged(id: string, emit = true) {
+    this.boardVersion++;
+    if (emit) this.deps.onBoardChanged?.(id, this.boardVersion);
+  }
+
   private readonly syncTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly now: () => Date;
 
@@ -131,6 +145,7 @@ export class BotGroupTaskBoardStore {
       clearTimeout(timer);
     }
     this.syncTimers.clear();
+    this.pendingEmitGroups.clear();
     // 每群队尾已串联此前的写入。等待在途投影结束，避免目录回收与原子改名并发。
     // 各写入的异常仍由原调用方处理，关闭时需等所有群都结束。
     await Promise.allSettled(this.writeQueues.values());
@@ -147,10 +162,11 @@ export class BotGroupTaskBoardStore {
       const age = now - Date.parse(task.updatedAt);
       const status = task.effectiveStatus;
       return age >= 0 && (status === "done" ? age <= BOARD_DONE_FOLLOWUP_MS
+        : isInterruptedTask(task) ? age <= 24 * 60 * 60_000
         : (status === "running" || status === "attention") && age <= BOARD_AUTO_MERGE_WINDOW_MS);
     }).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || b.latestSeq - a.latestSeq)
-      .slice(0, 3).map(task => ({
-        rootSeq: task.rootSeq, title: task.title, status: task.effectiveStatus,
+      .slice(0, 5).map(task => ({
+        rootSeq: task.rootSeq, title: task.title.slice(0, 64), status: task.effectiveStatus, attentionReason: task.attentionReason,
         ownerName: typeof task.owner?.name === "string" ? task.owner.name : undefined, updatedAt: task.updatedAt,
       }));
   }
@@ -162,6 +178,7 @@ export class BotGroupTaskBoardStore {
       clearTimeout(timer);
       this.syncTimers.delete(id);
     }
+    this.pendingEmitGroups.delete(id);
     this.boardsByGroup.delete(id);
     this.fallbackLedgerSnapshotsByGroup.delete(id);
   }
@@ -178,6 +195,7 @@ export class BotGroupTaskBoardStore {
     } catch {
       return;
     }
+    this.pendingEmitGroups.add(id);
     const existing = this.syncTimers.get(id);
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
@@ -212,6 +230,7 @@ export class BotGroupTaskBoardStore {
         const bot = await this.deps.taskBotStore.getBot(member.botId).catch(() => undefined);
         map.set(member.botId, {
           botId: member.botId,
+          enabled: bot?.enabled === true,
           name: bot?.name?.trim() || member.handle || member.botId,
           isLead: member.isLead,
           handle: member.handle,
@@ -442,7 +461,7 @@ export class BotGroupTaskBoardStore {
         tasks: board.tasks.map(t => t === task ? { ...t, callbackState } : t) });
       task.callbackState = callbackState;
       board.updatedAt = updatedAt;
-      this.deps.onBoardChanged?.(groupId);
+      this.boardChanged(groupId);
       return callbackState;
     });
   }
@@ -455,6 +474,8 @@ export class BotGroupTaskBoardStore {
       this.syncTimers.delete(id);
     }
     return this.enqueueWrite(id, async () => {
+      // 在写队列内领取广播责任，避免较早入队的只读同步抢先落盘。
+      const shouldEmit = this.pendingEmitGroups.delete(id) || emitEvent;
       const group = await this.deps.groupStore.getGroup(id);
       if (!group) {
         this.boardsByGroup.delete(id);
@@ -618,12 +639,29 @@ export class BotGroupTaskBoardStore {
       this.boardsByGroup.set(id, board);
       if (dirty || !loadedFromDisk) {
         await atomicWriteJson(this.boardFilePath(id), board);
-        if (emitEvent && dirty) {
-          this.deps.onBoardChanged?.(id);
-        }
+        // 同步期间也可能收到刚落盘的消息；保留新标记供下一轮处理后续增量。
+        if (dirty) this.boardChanged(id, shouldEmit || this.pendingEmitGroups.has(id));
       }
       return board;
     });
+  }
+
+  async runtimeTask(group: BotGroupConfig, taskId: string, emit = false) {
+    const board = await this.syncGroupNow(group.id, emit);
+    if (!board) return;
+    const tasks = await this.projectRuntimeTasksForGroup(group, board, this.now().getTime());
+    const task = tasks.find(t => t.id === taskId);
+    if (!task) return;
+    const snapshots = this.getCachedLedgerSnapshots(group.id);
+    return { task, snapshot: snapshots && resolveTaskLedgerSnapshot(task, snapshots) };
+  }
+
+  async resolveTaskRootSeqByMessageSeq(groupId: string, seq: number) {
+    const board = await this.syncGroupNow(groupId);
+    const task = board?.tasks.find(t => t.rootSeq === seq || t.mergedMessageSeqs.includes(seq)
+      || t.steps.some(step => step.seq === seq));
+    if (task && (task.effectiveStatus === "running" || isInterruptedTask(task))) return task.rootSeq;
+    return undefined;
   }
 
   private async ensureGroupBoardForBadge(group: BotGroupConfig): Promise<BotGroupTaskBoardFile> {
@@ -895,6 +933,7 @@ export class BotGroupTaskBoardStore {
     return {
       ok: true,
       generatedAt: nowDate.toISOString(),
+      ...this.version,
       summary,
       groups: groupOptions,
       activeMembers,
@@ -973,7 +1012,7 @@ export class BotGroupTaskBoardStore {
       board.updatedAt = nowIso;
       this.boardsByGroup.set(id, board);
       await atomicWriteJson(this.boardFilePath(id), board);
-      this.deps.onBoardChanged?.(id);
+      this.boardChanged(id);
 
       const runtimeTasks = await this.projectRuntimeTasksForGroup(group, board, nowMs);
       const runtimeTarget = runtimeTasks.find((t) => t.id === target.id) ?? target;
@@ -1096,7 +1135,7 @@ export class BotGroupTaskBoardStore {
       board.updatedAt = nowIso;
       this.boardsByGroup.set(id, board);
       await atomicWriteJson(this.boardFilePath(id), board);
-      this.deps.onBoardChanged?.(id);
+      this.boardChanged(id);
       return mergeGroup;
     });
   }
@@ -1155,7 +1194,7 @@ export class BotGroupTaskBoardStore {
       board.updatedAt = this.now().toISOString();
       this.boardsByGroup.set(id, board);
       await atomicWriteJson(this.boardFilePath(id), board);
-      this.deps.onBoardChanged?.(id);
+      this.boardChanged(id);
       return unmergedTaskIds;
     });
   }

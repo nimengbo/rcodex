@@ -22,6 +22,9 @@ export interface GroupSendInput {
   replyToSeq?: number;
   quote?: unknown;
   /** 内部续跑参数，路由不接受客户端覆盖。 */
+  explicitContinueTaskRootSeq?: number;
+  resumeBoardTaskId?: string;
+  skipImplicitAskMatch?: boolean;
   overrideMaxHops?: number;
   overrideMaxPingPongRounds?: number;
   isPauseExtension?: boolean;

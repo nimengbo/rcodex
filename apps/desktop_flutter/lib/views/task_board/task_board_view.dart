@@ -9,6 +9,7 @@ import 'package:rcodex_protocol/services/gateway_api_exception.dart';
 import 'package:rcodex_protocol/services/gateway_api_task_board.dart';
 import 'package:rcodex_ui_kit/rcodex_ui_kit.dart';
 import '../../gateway/desktop_data.dart';
+import '../../gateway/desktop_realtime.dart';
 import '../../gateway/desktop_needs_input_store.dart';
 import '../botgroups/botgroup_ui_helpers.dart';
 import 'task_board_model.dart';
@@ -17,6 +18,7 @@ part 'task_board_cards.dart';
 part 'task_board_drawer.dart';
 part 'task_board_flow.dart';
 part 'task_board_popover.dart';
+part 'task_board_resume.dart';
 
 class DesktopTaskBoard extends StatefulWidget {
   const DesktopTaskBoard({
@@ -25,12 +27,16 @@ class DesktopTaskBoard extends StatefulWidget {
     required this.foreground,
     required this.onJump,
     this.initialGroupId,
+    this.realtime,
+    this.realtimeEvents,
     this.onBadgeSync,
     this.onClose,
     this.onGlobal,
     this.needsInputStore,
   });
   final DesktopData data;
+  final DesktopRealtimeClient? realtime;
+  final Stream<DesktopRealtimeEvent>? realtimeEvents;
   final bool foreground;
   final String? initialGroupId;
   final void Function(String groupId, int seq) onJump;
@@ -45,7 +51,23 @@ class _BoardState extends State<DesktopTaskBoard> {
   void update(VoidCallback change) => setState(change);
   bool get drawer => widget.onClose != null;
   RcodexDesktopTokens get tokens => RcodexDesktopTokens.of(context);
-  Timer? timer;
+  Timer? timer, _debounce;
+  StreamSubscription<DesktopRealtimeEvent>? _events;
+  StreamSubscription<DesktopRealtimeStatus>? _statuses;
+  bool _pendingRealtimeReload = false;
+  BoardClock _clock = BoardClock();
+  final _resuming = <String>{};
+  final _landed = <String, Timer>{};
+  static const _landingDuration = Duration(milliseconds: 1200);
+  void _clearLanding() {
+    for (final timer in _landed.values) {
+      timer.cancel();
+    }
+    _landed.clear();
+  }
+
+  ({String message, bool missing})? _resumeError;
+  VoidCallback? _dismissResume;
   int epoch = 0, limit = 20;
   bool loading = false,
       writing = false,
@@ -76,12 +98,18 @@ class _BoardState extends State<DesktopTaskBoard> {
   @override
   void initState() {
     super.initState();
+    _bindRealtime();
     start();
   }
 
   @override
   void didUpdateWidget(DesktopTaskBoard old) {
     super.didUpdateWidget(old);
+    if (old.realtime != widget.realtime ||
+        old.realtimeEvents != widget.realtimeEvents) {
+      _bindRealtime();
+      _poll();
+    }
     if (old.data != widget.data ||
         old.initialGroupId != widget.initialGroupId) {
       start();
@@ -93,6 +121,11 @@ class _BoardState extends State<DesktopTaskBoard> {
   @override
   void dispose() {
     _invalidateUndo();
+    _dismissResume?.call();
+    _clearLanding();
+    unawaited(_events?.cancel());
+    unawaited(_statuses?.cancel());
+    _debounce?.cancel();
     timer?.cancel();
     epoch++;
     scope++;
@@ -101,6 +134,10 @@ class _BoardState extends State<DesktopTaskBoard> {
 
   void start() {
     _invalidateUndo();
+    _dismissResume?.call();
+    _resuming.clear();
+    _clearLanding();
+    _clock = BoardClock();
     scope++;
     epoch++;
     writing = false;
@@ -152,17 +189,63 @@ class _BoardState extends State<DesktopTaskBoard> {
     }
   }
 
-  void syncTimer() {
+  void _bindRealtime() {
+    unawaited(_events?.cancel());
+    unawaited(_statuses?.cancel());
+    _statuses = widget.realtime?.statuses.listen((_) => _poll());
+    _events = (widget.realtimeEvents ?? widget.realtime?.events)?.listen((
+      event,
+    ) {
+      if (!mounted || !widget.foreground) return;
+      switch (event) {
+        case BotGroupUpdateEvent() when event.affectsBoard:
+          if (group != null &&
+              event.groupId != null &&
+              group != event.groupId) {
+            return;
+          }
+          _clock.accept(event.boardVersion);
+        case BotGroupTaskBoardChangedEvent():
+          if (group != null && group != event.groupId) return;
+          _clock.accept(event.version);
+        default:
+          return;
+      }
+      if (_debounce?.isActive == true) return;
+      _debounce = Timer(const Duration(milliseconds: 250), _refreshRealtime);
+    });
+  }
+
+  void _refreshRealtime() {
+    if (!mounted || !widget.foreground) return;
+    if (loading || writing) {
+      _pendingRealtimeReload = true;
+    } else {
+      unawaited(load(silent: true));
+    }
+  }
+
+  void _poll() {
     timer?.cancel();
+    if (!mounted || !widget.foreground) return;
+    final connected =
+        widget.realtime?.status == DesktopRealtimeStatus.connected;
+    timer = Timer.periodic(Duration(seconds: connected ? 30 : 10), (_) {
+      if (!loading && !writing) load(silent: true);
+    });
+  }
+
+  void syncTimer() {
+    _debounce?.cancel();
+    _pendingRealtimeReload = false;
+    _poll();
     if (!widget.foreground) {
+      _clearLanding();
       epoch++;
       loading = false;
       return;
     }
     load();
-    timer = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (!loading && !writing) load(silent: true);
-    });
   }
 
   void reset() {
@@ -179,6 +262,7 @@ class _BoardState extends State<DesktopTaskBoard> {
   }
 
   void closeDetails() {
+    _resumeError = null;
     selected = null;
     step = null;
     picking = false;
@@ -215,6 +299,7 @@ class _BoardState extends State<DesktopTaskBoard> {
 
   Future<void> load({bool silent = false}) async {
     if (!widget.foreground || writing) return;
+    _pendingRealtimeReload = false;
     final ticket = ++epoch;
     setState(() {
       loading = true;
@@ -229,6 +314,7 @@ class _BoardState extends State<DesktopTaskBoard> {
         includeIgnored: !drawer,
       );
       if (!mounted || ticket != epoch) return;
+      if (!_clock.accept(result.version)) return;
       snapshot = result;
       error = null;
       tasks =
@@ -239,15 +325,27 @@ class _BoardState extends State<DesktopTaskBoard> {
       lanes = buildTaskBoardLaneUnits(tasks, result.merges);
       final old = selected;
       if (old != null) {
-        selected = tasks
+        final next = tasks
             .where((task) => task.groupId == old.groupId && task.id == old.id)
             .firstOrNull;
-        step = selected?.steps.where((item) => item.id == step?.id).firstOrNull;
+        // 保留失败浮窗的定位信息，操作权限只看当前快照。
+        if (next == null &&
+            _resumeError == null &&
+            !_resuming.contains(old.id)) {
+          closeDetails();
+        } else {
+          selected = next ?? old;
+          if (next?.status == BoardStatus.running) _resumeError = null;
+          step = next?.steps.where((item) => item.id == step?.id).firstOrNull;
+        }
       }
     } catch (failure) {
       if (mounted && ticket == epoch) error = boardError(failure);
     } finally {
-      if (mounted && ticket == epoch) setState(() => loading = false);
+      if (mounted && ticket == epoch) {
+        setState(() => loading = false);
+        if (_pendingRealtimeReload) _refreshRealtime();
+      }
     }
   }
 
@@ -318,11 +416,13 @@ class _BoardState extends State<DesktopTaskBoard> {
           error = boardError(failure);
           closeDetails();
         });
+        if (_pendingRealtimeReload) _refreshRealtime();
       }
     }
   }
 
   void mutate(BoardTask task, TaskAction action) {
+    if (_resuming.contains(task.id)) return;
     late final TaskAction previous;
     write(
       () async {
@@ -369,7 +469,7 @@ class _BoardState extends State<DesktopTaskBoard> {
         onPressed: writing ? null : action,
         child: DesktopIcon(glyph, size: 15),
       );
-  Widget header() {
+  Widget header([double? availableWidth]) {
     final counts = snapshot?.summary;
     final groups = snapshot?.groups ?? const {};
     final inline = groups.entries.take(3);
@@ -380,7 +480,8 @@ class _BoardState extends State<DesktopTaskBoard> {
     final hidden = tasks
         .where((task) => task.status == BoardStatus.ignored)
         .length;
-    final compact = MediaQuery.sizeOf(context).width < 768;
+    final width = availableWidth ?? MediaQuery.sizeOf(context).width;
+    final compact = width < 768;
 
     Widget segmentButton(
       String label,
@@ -405,7 +506,7 @@ class _BoardState extends State<DesktopTaskBoard> {
       mainAxisSize: MainAxisSize.min,
       spacing: 8,
       children: [
-        const DesktopIcon(DesktopGlyph.listChecks),
+        if (!compact) const DesktopIcon(DesktopGlyph.listChecks),
         Flexible(
           child: Text(
             '任务看板',
@@ -423,10 +524,7 @@ class _BoardState extends State<DesktopTaskBoard> {
               return DesktopBadge('待我处理 ($count)', tone: DesktopTone.warning);
             },
           ),
-        if (!drawer &&
-            !compact &&
-            MediaQuery.sizeOf(context).width >= 1240 &&
-            counts != null) ...[
+        if (!drawer && !compact && width >= 1240 && counts != null) ...[
           Text(
             counts.todayTotal == 0
                 ? '今日暂无任务'
@@ -620,7 +718,7 @@ class _BoardState extends State<DesktopTaskBoard> {
               children: [
                 Column(
                   children: [
-                    if (!drawer) header(),
+                    if (!drawer) header(box.maxWidth),
                     if (loading && !writing && snapshot == null || writing)
                       const LinearProgressIndicator(minHeight: 2),
                     if (error != null)

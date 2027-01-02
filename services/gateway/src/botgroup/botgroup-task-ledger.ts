@@ -4,7 +4,7 @@ import { bindReceipt, closeReceipts, type HandoffReceipt } from "./botgroup-hand
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { assertValidGroupId, BotGroupValidationError, type BotGroupTaskId, type BotGroupTaskIdentity } from "./botgroup-types.js";
+import { assertValidGroupId, BOTGROUP_MAX_PAUSE_EXTENSIONS, BotGroupValidationError, type BotGroupTaskId, type BotGroupTaskIdentity } from "./botgroup-types.js";
 import type { BranchEvidence, SynthesisEvidence } from "./botgroup-action-arbiter.js";
 import type { BotGroupWaveAutoForwardSpec } from "./botgroup-scheduling-coalesce.js";
 export interface BotGroupTaskLedgerOptions {
@@ -143,6 +143,10 @@ export interface PersistedTaskRecord {
   identity: BotGroupTaskIdentity;
   revision: number; // 任务级比较并交换
   nextWaveOrdinal: number;
+  manuallySettled?: boolean;
+  /** 历史波次保留审计，不能参与本次续跑结算。 */
+  resumedFromWaveOrdinal?: number;
+  pauseExtensionCount?: number;
   mode: "enforced";
   finalResultSeq?: number;
   scheduleResultReadAt?: string;
@@ -208,8 +212,73 @@ export function summarizeTask(t: PersistedTaskRecord) {
     canManualSettle: canManualSettleInterruptedTask(t) };
 }
 
+export function currentWaveIntents(t: PersistedTaskRecord) {
+  const intents = t.intents ?? [];
+  const epoch = t.resumedFromWaveOrdinal;
+  return epoch
+    ? intents.filter(i => waveOrdinal(i.waveKey) >= epoch)
+    : intents;
+}
+
+export function isPermissionDenied(reason: unknown) {
+  return reason === "capability_denied" || reason === "workspace_not_allowed";
+}
+
+export function isLimitAttention(reason: unknown) {
+  return reason === "max_hops" || reason === "pingpong_limit" || reason === "ping_pong" || reason === "hop_limit";
+}
+
+export function resumableWaveBots(t: PersistedTaskRecord) {
+  const latest = t.waves[t.identity.taskId + ":w:" + (t.nextWaveOrdinal - 1)];
+  if (!latest) return [];
+  const missing = new Set(unfinishedWaveBots(t));
+  for (const i of t.intents) {
+    if (i.waveKey === latest.waveKey && i.delivery !== "synthesis" &&
+        (inFlight(i) || ["failed", "cancelled", "interrupted_by_restart"].includes(i.status))) {
+      missing.add(i.targetBotId);
+    }
+  }
+  return [...missing];
+}
+
+export function canResumeLedgerTask(t: PersistedTaskRecord) {
+  if (t.manuallySettled || t.pendingAskSeqs.length || isPermissionDenied(t.attentionReason)
+      || t.intents.some(i => i.status === "uncertain")) return false;
+  if (t.status === "completed") {
+    // 旧台账会将部分分支取消的任务记为 completed。
+    const intents = currentWaveIntents(t);
+    const done = new Set(intents.filter(i => i.status === "completed" || i.status === "passed").map(i => i.targetBotId));
+    return done.size > 0 && intents.some(i => i.status === "cancelled" && !done.has(i.targetBotId));
+  }
+  return ["interrupted_by_restart", "needs_attention", "failed", "cancelled"].includes(t.status);
+}
+
 export function canContinue(t: PersistedTaskRecord) {
-  return ["running", "waiting_user", "interrupted_by_restart"].includes(t.status);
+  return t.status === "running" || t.status === "waiting_user" || canResumeLedgerTask(t);
+}
+
+export function beginResumeEpoch(t: PersistedTaskRecord) {
+  closeReceipts(t, "interrupted");
+  for (const i of t.intents) if (inFlight(i)) i.status = "interrupted_by_restart";
+  // 回传仍绑定原 dispatchId。旧结果的回执不能占用新结果的幂等键。
+  if (t.callback?.autoCallback) {
+    const c = t.callback;
+    c.status = "tracking";
+    c.attempts = 0;
+    delete c.finalMessageSeq;
+    delete c.finalStatus;
+    delete c.claimId;
+    delete c.recoveryAttempted;
+    delete c.deliveredAt;
+    delete c.callbackMessageId;
+    delete c.lastErrorCode;
+  }
+  for (const wave of Object.values(t.waves)) wave.synthesisState = "settled";
+  t.resumedFromWaveOrdinal = t.nextWaveOrdinal;
+  delete t.settledAt;
+  delete t.finalResultSeq;
+  delete t.recoveryNotifiedAt;
+  delete t.attentionReason;
 }
 
 const DEFAULT_SOFT_THRESHOLD_BYTES = 4 * 1024 * 1024;
@@ -588,6 +657,10 @@ function validate(file: BotGroupTaskLedgerFile, group: string) {
     check(t.resultMessageSeqs.every(n=>Number.isSafeInteger(n)&&n>0) &&
       t.pendingAskSeqs.every(n=>t.resultMessageSeqs.includes(n)));
     check(Number.isSafeInteger(t.nextWaveOrdinal) && t.nextWaveOrdinal>0);
+    check(t.manuallySettled === undefined || typeof t.manuallySettled === "boolean");
+    check(t.resumedFromWaveOrdinal === undefined || (Number.isSafeInteger(t.resumedFromWaveOrdinal)
+      && t.resumedFromWaveOrdinal > 0 && t.resumedFromWaveOrdinal < t.nextWaveOrdinal));
+    check(t.pauseExtensionCount === undefined || (Number.isSafeInteger(t.pauseExtensionCount) && t.pauseExtensionCount >= 0));
     for (const i of t.intents) {
       check(i.intentId && i.sourceTurnId && i.targetBotId && i.waveKey.startsWith(id.taskId + ":w:") &&
         t.waves[i.waveKey]?.waveKey === i.waveKey && ["prepared","uncertain","passed","steered","dispatched",
@@ -640,11 +713,13 @@ export function addWave(
 export function settle(t: PersistedTaskRecord) {
   if (!["running","waiting_user"].includes(t.status) || t.intents.some(inFlight)) return;
   if (t.pendingAskSeqs.length) { t.status = "waiting_user"; return; }
+  if (isLimitAttention(t.attentionReason)) { t.status = "needs_attention"; return; }
   if (Object.values(t.waves).some(w => w.synthesisState !== "settled")) return;
+  const current = currentWaveIntents(t);
   t.finalResultSeq = [...t.resultMessageSeqs].reverse().find(seq=>
-    t.intents.some(i=>i.resultMessageSeq===seq && (i.status==="completed" || i.status==="failed")));
+    current.some(i=>i.resultMessageSeq===seq && (i.status==="completed" || i.status==="failed")));
   if (t.callback?.autoCallback && !t.finalResultSeq) {t.status="needs_attention";return;}
-  t.status = t.intents.some(i => i.status === "failed") ? "failed" : "completed";
+  t.status = current.some(i => i.status === "failed") ? "failed" : "completed";
   t.settledAt = now();
   if (t.callback?.autoCallback && t.finalResultSeq) Object.assign(t.callback, {
     status: "pending_delivery", finalMessageSeq: t.finalResultSeq, finalStatus: t.status,
@@ -952,7 +1027,7 @@ export class BotGroupTaskLedger {
         : waves.find(v => v.waveKey === key);
       if (["completed","failed","cancelled"].includes(t.status))
         throw new BotGroupValidationError("任务已结束", "synthesis_already_settled", 409);
-      if (t.intents.some(inFlight) || (w && w.waveKey !== id+":w:"+(t.nextWaveOrdinal-1)))
+      if (t.pendingAskSeqs.length || t.intents.some(inFlight) || (w && w.waveKey !== id+":w:"+(t.nextWaveOrdinal-1)))
         throw new BotGroupValidationError("已有后续进展接管", "synthesis_superseded", 409);
       if (t.status !== "needs_attention" || !w || w.synthesisState !== "attention" ||
           !w.synthesizerBotId || !available.has(w.synthesizerBotId) || !w.participantBotIds.length ||
@@ -968,6 +1043,13 @@ export class BotGroupTaskLedger {
       delete w.synthesisIntentId;
       delete w.synthesisResultSeq;
       w.synthesisState = "waiting";
+      if (isLimitAttention(t.attentionReason)) {
+        if ((t.pauseExtensionCount ?? 0) >= BOTGROUP_MAX_PAUSE_EXTENSIONS)
+          throw new BotGroupValidationError("已达连续顺延上限，请补充具体指令", "botgroup_task_not_resumable", 400,
+            { reason: "extension_limit_reached" });
+        t.pauseExtensionCount = (t.pauseExtensionCount ?? 0) + 1;
+      }
+      delete t.attentionReason;
       t.status = "running";
       t.revision++;
       t.updatedAt = now();
@@ -1299,6 +1381,7 @@ export class BotGroupTaskLedger {
         }
 
         t.status = "cancelled";
+        t.manuallySettled = true;
         t.settledAt = stamp;
         t.updatedAt = stamp;
         t.attentionReason = reasonText;

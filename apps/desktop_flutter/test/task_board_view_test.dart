@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:rcodex_desktop/gateway/desktop_realtime.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rcodex_desktop/gateway/desktop_data.dart';
 import 'package:rcodex_desktop/views/task_board/task_board_view.dart';
@@ -30,14 +32,22 @@ Widget app(
   bool foreground = true,
   bool drawer = false,
   double width = 800,
+  Brightness brightness = Brightness.light,
+  bool reduceMotion = false,
+  Stream<DesktopRealtimeEvent>? events,
   void Function(String, int)? jump,
 }) => MaterialApp(
-  theme: rcodexDesktopTheme(Brightness.light),
+  theme: rcodexDesktopTheme(brightness),
+  builder: (context, child) => MediaQuery(
+    data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
+    child: child!,
+  ),
   home: Scaffold(
     body: SizedBox(
       width: drawer ? 360 : width,
       child: DesktopTaskBoard(
         data: data,
+        realtimeEvents: events,
         foreground: foreground,
         initialGroupId: drawer ? 'g' : null,
         onClose: drawer ? () {} : null,
@@ -68,7 +78,305 @@ Future<VoidCallback> markDone(WidgetTester tester) async {
       .onPressed!;
 }
 
+Map<String, dynamic> resumable(String id, {bool running = false}) => {
+  ...row(id),
+  'canResume': !running,
+  'effectiveStatus': running ? 'running' : 'attention',
+  if (!running) 'attentionReason': 'error_interrupted',
+  'updatedAt': '2026-12-15T10:05:00.000Z',
+};
+
+Map<String, dynamic> snapshot(int version, {bool running = false}) => {
+  'ok': true,
+  'serverBootId': 'boot',
+  'boardVersion': version,
+  'tasks': [resumable('a', running: running), resumable('b'), row('old')],
+};
+
 void main() {
+  testWidgets('局部锁防连点，服务端确认后迁列，拒绝旧快照并可直达续跑消息', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1024, 680));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final pending = Completer<Object>();
+    var posts = 0;
+    final data = DesktopData(
+      endpoint,
+      api: mock((request) {
+        if (request.method == 'GET') return snapshot(1);
+        expect(request.method, 'POST');
+        expect(request.url.path, '/botgroups/g/task-board/tasks/a/resume');
+        final body = jsonDecode(request.body) as Map;
+        expect(body['clientRequestId'], matches(RegExp(r'^[a-z0-9]{32}$')));
+        expect(body['expectedUpdatedAt'], '2026-12-15T10:05:00.000Z');
+        posts++;
+        return pending.future;
+      }),
+    );
+    (String, int)? target;
+    await tester.pumpWidget(
+      app(data, width: 1024, jump: (id, seq) => target = (id, seq)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('继续'), findsNWidgets(2));
+    final first = find.byTooltip('继续任务：a');
+    await tester.tap(first);
+    await tester.tap(first);
+    await tester.pump();
+    expect(posts, 1);
+    expect(find.text('继续中…'), findsOneWidget);
+    expect(find.text('继续'), findsOneWidget);
+    expect(find.text('已中断'), findsNWidgets(2));
+    pending.complete({
+      'ok': true,
+      'resumed': true,
+      'messageSeq': 89,
+      'rootSeq': 42,
+      'boardVersion': 2,
+      'serverBootId': 'boot',
+      'task': resumable('a', running: true),
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('已在会话中继续'), findsOneWidget);
+    expect(find.text('已中断'), findsOneWidget);
+    await tester.tap(find.text('查看会话'));
+    expect(target, ('g', 89));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('群抽屉 WS 与 SSE 在途补刷，浮窗跟随续聊隐藏继续，后台停表', (tester) async {
+    final events = StreamController<DesktopRealtimeEvent>.broadcast();
+    addTearDown(events.close);
+    final delayed = Completer<Object>();
+    var calls = 0;
+    final data = DesktopData(
+      endpoint,
+      api: mock((_) {
+        calls++;
+        if (calls == 2) return delayed.future;
+        return snapshot(calls, running: calls > 2);
+      }),
+    );
+    await tester.pumpWidget(
+      app(
+        data,
+        drawer: true,
+        events: events.stream,
+        brightness: Brightness.dark,
+        reduceMotion: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('a'));
+    await tester.pumpAndSettle();
+    expect(find.text('继续'), findsNWidgets(3));
+    events.add(
+      const BotGroupUpdateEvent(
+        timestamp: '',
+        groupId: 'g',
+        reason: 'task_board_changed',
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(calls, 2);
+    for (var i = 0; i < 3; i++) {
+      events.add(
+        const BotGroupTaskBoardChangedEvent(
+          '',
+          'g',
+          TaskBoardVersion(serverBootId: 'boot', boardVersion: 3),
+        ),
+      );
+    }
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(calls, 2);
+    delayed.complete(snapshot(2));
+    await tester.pumpAndSettle();
+    expect(calls, 3);
+    expect(find.text('继续'), findsOneWidget);
+    expect(find.byTooltip('关闭详情'), findsOneWidget);
+    expect(find.text('进行中'), findsWidgets);
+    await tester.pumpWidget(
+      app(data, drawer: true, events: events.stream, foreground: false),
+    );
+    events.add(
+      const BotGroupUpdateEvent(timestamp: '', groupId: 'g', reason: 'live'),
+    );
+    await tester.pump(const Duration(seconds: 40));
+    expect(calls, 3);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('窄屏流向及详情支持重试，拍板失败原地提示，409 已运行柔和刷新', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 680));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var attempts = 0;
+    final data = DesktopData(
+      endpoint,
+      api: mock((request) {
+        if (request.method == 'GET') return snapshot(1);
+        attempts++;
+        if (attempts == 1) {
+          return http.Response('{"error":"botgroup_task_waiting_user"}', 400);
+        }
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'error': 'botgroup_task_already_running',
+              'serverBootId': 'boot',
+              'boardVersion': 2,
+              'task': resumable('a', running: true),
+            }),
+          ),
+          409,
+        );
+      }),
+    );
+    await tester.pumpWidget(
+      app(data, brightness: Brightness.dark, reduceMotion: true),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('流向'));
+    await tester.pumpAndSettle();
+    expect(find.text('继续'), findsNWidgets(2));
+    await tester.tap(find.text('看板'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('a'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('继续').last);
+    await tester.pumpAndSettle();
+    expect(find.text('还有待拍板事项，请先在会话中确认'), findsOneWidget);
+    expect(find.text('打开会话 ↗'), findsOneWidget);
+    await tester.tap(find.text('继续').last);
+    await tester.pumpAndSettle();
+    expect(find.text('该任务已在进行中'), findsOneWidget);
+    expect(find.byTooltip('关闭详情'), findsNothing);
+    expect(find.text('继续'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('继续失败刷新为待拍板保留行内错误，转为进行中后清除', (tester) async {
+    var reads = 0;
+    final data = DesktopData(
+      endpoint,
+      api: mock((request) {
+        if (request.method == 'POST') {
+          return http.Response('{"error":"botgroup_task_waiting_user"}', 400);
+        }
+        reads++;
+        return {
+          'ok': true,
+          'tasks': [
+            if (reads == 2)
+              {
+                ...resumable('a'),
+                'canResume': false,
+                'attentionReason': 'waiting_user',
+              }
+            else
+              resumable('a', running: reads > 2),
+          ],
+        };
+      }),
+    );
+    await tester.pumpWidget(app(data, drawer: true));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('a'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('继续').last);
+    await tester.pumpAndSettle();
+    expect(reads, 2);
+    expect(find.text('还有待拍板事项，请先在会话中确认'), findsOneWidget);
+    expect(find.text('打开会话 ↗'), findsOneWidget);
+    expect(find.text('跳至原消息'), findsNothing);
+    expect(find.text('继续'), findsNothing);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(reads, 3);
+    expect(find.byTooltip('关闭详情'), findsOneWidget);
+    expect(find.text('进行中'), findsNWidgets(2));
+    expect(find.text('还有待拍板事项，请先在会话中确认'), findsNothing);
+    expect(find.text('打开会话 ↗'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('权限变化先于 403 响应时，浮窗仍保留权限提示', (tester) async {
+    final post = Completer<Object>();
+    var blocked = false;
+    final data = DesktopData(
+      endpoint,
+      api: mock((request) {
+        if (request.method == 'POST') return post.future;
+        return {
+          'ok': true,
+          'tasks': [
+            {...resumable('a'), 'canResume': !blocked},
+          ],
+        };
+      }),
+    );
+    await tester.pumpWidget(app(data, drawer: true, reduceMotion: true));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('a'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('继续').last);
+    await tester.pump();
+    blocked = true;
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(find.text('继续中…'), findsNothing);
+    post.complete(
+      http.Response('{"error":"botgroup_task_resume_forbidden"}', 403),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('权限受限，请先在会话中检查权限与工作目录'), findsOneWidget);
+    expect(find.text('打开会话 ↗'), findsOneWidget);
+    expect(find.text('跳至原消息'), findsNothing);
+    expect(find.text('继续'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('原群缺失不显示无效跳转，汇总重试由服务端决定', (tester) async {
+    var reads = 0;
+    final data = DesktopData(
+      endpoint,
+      api: mock((request) {
+        if (request.method == 'GET') {
+          reads++;
+          return {
+            'ok': true,
+            'tasks': [
+              if (reads == 1)
+                {...resumable('summary'), 'resumeStrategy': 'retry_synthesis'},
+            ],
+          };
+        }
+        return http.Response('{"error":"botgroup_not_found"}', 404);
+      }),
+    );
+    await tester.pumpWidget(app(data, drawer: true));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('仅重试汇总'), findsOneWidget);
+    await tester.tap(find.text('summary'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('继续').last);
+    await tester.pumpAndSettle();
+    expect(reads, 2);
+    expect(find.text('原会话已不存在，无法继续'), findsOneWidget);
+    for (final label in ['继续', '跳至原消息', '标为完成', '仅标看板完成', '忽略', '合并']) {
+      expect(find.text(label), findsNothing);
+    }
+    expect(find.text('打开会话 ↗'), findsNothing);
+    expect(find.text('查看会话 ↗'), findsNothing);
+    expect(find.byTooltip('关闭详情'), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭详情'));
+    await tester.pumpAndSettle();
+    expect(find.text('原会话已不存在，无法继续'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('宽屏顶栏标题与操作组两端对齐', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1200, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));

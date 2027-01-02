@@ -83,6 +83,9 @@ class BoardTask {
       artifact = _text(data['artifact']),
       source = _text(_map(data['dispatchedFrom'])['sourceBotName']),
       reason = _text(data['attentionReason']),
+      canResume = data['canResume'] == true,
+      resumeBlockReason = _text(data['resumeBlockReason']),
+      resumeStrategy = _text(data['resumeStrategy']),
       mergeId = _text(data['mergeGroupId']),
       status = BoardStatus.values.firstWhere(
         (value) => value.name == data['effectiveStatus'],
@@ -112,6 +115,8 @@ class BoardTask {
       source,
       reason,
       mergeId;
+  final bool canResume;
+  final String resumeBlockReason, resumeStrategy;
   final int rootSeq, latestSeq;
   final BoardStatus status;
   final BoardPerson owner;
@@ -155,9 +160,43 @@ class TaskBoardBadge extends BoardCounts {
   final Map<String, BoardCounts> byGroup;
 }
 
+class TaskBoardVersion {
+  const TaskBoardVersion({
+    this.serverBootId,
+    this.boardVersion,
+    this.generatedAt,
+  });
+  TaskBoardVersion.fromJson(_Json data)
+    : serverBootId = _text(data['serverBootId']),
+      boardVersion = (data['boardVersion'] as num?)?.toInt(),
+      generatedAt = _time(data['generatedAt']);
+
+  final String? serverBootId;
+  final int? boardVersion;
+  final DateTime? generatedAt;
+}
+
+class TaskResumeResult {
+  TaskResumeResult.fromJson(_Json data, {required this.alreadyRunning})
+    : task = data['task'] is _Json
+          ? BoardTask.fromJson(_map(data['task']))
+          : null,
+      strategy = _text(data['strategy']),
+      messageSeq = _number(data['messageSeq']),
+      rootSeq = _number(data['rootSeq']),
+      version = TaskBoardVersion.fromJson(data);
+  final bool alreadyRunning;
+  final BoardTask? task;
+  final String strategy;
+  final int messageSeq, rootSeq;
+  final TaskBoardVersion version;
+}
+
 class TaskBoardSnapshot {
+  final TaskBoardVersion version;
   TaskBoardSnapshot.fromJson(_Json data)
-    : summary = BoardCounts.fromJson(_map(data['summary'])),
+    : version = TaskBoardVersion.fromJson(data),
+      summary = BoardCounts.fromJson(_map(data['summary'])),
       groups = {
         for (final group in _items(data['groups']))
           _text(group['groupId']): (

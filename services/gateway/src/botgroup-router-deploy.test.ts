@@ -1413,14 +1413,16 @@ test("routeGroupMessage 多待拍板卡定向回绑、matchedAskSeq 消歧与模
   assert.equal(longQuestionReply.matchedAskSeq, undefined);
 });
 
-test("轻量路由仅采信传入的三条近期根序号，不增加请求", async () => {
-  for (const root of [11, "11", 14, 0, 11.1, 999]) {
+test("轻量路由仅采信传入的五条近期根序号，不增加请求", async () => {
+  for (const root of [11, "11", 15, 16, 0, 11.1, 999]) {
     let calls = 0;
     let request = "";
     const result = await routeGroupMessage({
       group: SAMPLE_GROUP, availableMembers: SAMPLE_GROUP.members,
       content: "上一步的修改再核对下", recentMessages: [],
-      recentTasks: [11, 12, 13, 14].map(rootSeq => ({ rootSeq, title: "候选" + rootSeq, status: "running", updatedAt: SAMPLE_GROUP.updatedAt })),
+      recentTasks: [11, 12, 13, 14, 15, 16].map(rootSeq => ({ rootSeq, title: "候选" + rootSeq,
+        status: rootSeq === 15 ? "attention" : "running", attentionReason: rootSeq === 15 ? "error_interrupted" : undefined,
+        updatedAt: SAMPLE_GROUP.updatedAt })),
       providers: { list: () => [], get: id => ({ id, type: "openai-compatible", enabled: true,
         baseUrl: "http://127.0.0.1:9999/v1", apiKey: "sk-test" } as never) },
       fetchImpl: async (_, init) => {
@@ -1432,8 +1434,10 @@ test("轻量路由仅采信传入的三条近期根序号，不增加请求", as
     });
     assert.equal(calls, 1);
     assert.match(request, /候选11/);
-    assert.doesNotMatch(request, /候选14/);
-    assert.equal(result.continueTaskRootSeq, root === 11 ? 11 : undefined);
+    assert.match(request, /候选15/);
+    assert.match(request, /error_interrupted/);
+    assert.doesNotMatch(request, /候选16/);
+    assert.equal(result.continueTaskRootSeq, root === 11 || root === 15 ? root : undefined);
   }
 });
 

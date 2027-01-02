@@ -1879,3 +1879,106 @@ test("台账联动状态机：交棒空窗与并行待汇总稳留 running，终
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("继续资格：各类中断、部分取消、无台账错误可恢复，阻断原因由运行时统一计算", () => {
+  const nowMs = Date.now();
+  const createdAt = new Date(nowMs).toISOString();
+  const group = { id: "g-dev", name: "研发群", enabled: true };
+  const memberByBotId = new Map([["dev", { botId: "dev", name: "开发", handle: "dev", isLead: true }]]);
+  const tasks = projectGroupTaskBoardIncremental({ group, memberByBotId, messages: [
+    makeMsg({ seq: 1, createdAt, content: "修复问题" }),
+    makeMsg({ seq: 2, createdAt, senderType: "bot", senderBotId: "dev", content: "失败",
+      meta: { sourceMessageSeqs: [1], interrupted: true } }),
+  ] }).tasks;
+  const base: LedgerTaskBoardSnapshot = {
+    taskId: "g-dev:1", rootSeq: 1, status: "failed", updatedAt: createdAt, hasPendingAsk: false,
+    hasInFlightIntent: false, hasPendingReceipt: false, hasWaitingSynthesis: false, wholeTaskCancelled: false,
+    expectedParticipants: 1, unwaivedCancelledCount: 0,
+  };
+  const overlay = (changes?: Partial<LedgerTaskBoardSnapshot>, more = {}) => overlayTaskBoardRuntimeState({
+    group, memberByBotId, tasks, nowMs, liveActivities: [],
+    ledgerSnapshots: changes && new Map([[1, { ...base, ...changes }]]), ...more,
+  })[0]!;
+  for (const change of [undefined, { status: "interrupted_by_restart" }, { status: "failed" },
+    { status: "cancelled" }, { status: "needs_attention" }, { status: "running", hasInFlightIntent: true,
+      updatedAt: new Date(nowMs - BOARD_LEDGER_STALE_RUNNING_MS - 1).toISOString() }] as const) {
+    const task = overlay(change);
+    assert.equal(task.canResume, true);
+    assert.equal(task.resumeStrategy, "continue_task");
+  }
+  const partial = overlay({ status: "completed", expectedParticipants: 2, unwaivedCancelledCount: 1 },
+    { tasks: [{ ...tasks[0], steps: [{ ...tasks[0]!.steps[0], state: "done" }] }] });
+  assert.equal(partial.attentionReason, "partial_cancelled");
+  assert.equal(partial.canResume, true);
+  const cases = {
+    ignored: overlay({}, { tasks: [{ ...tasks[0], manualOverride: { status: "ignored", at: createdAt } }] }),
+    already_done: overlay({ status: "completed" }),
+    already_running: overlay({ status: "running", hasInFlightIntent: true }),
+    waiting_user: overlay({ hasPendingAsk: true }),
+    unclaimed: overlay(undefined, { tasks: [{ ...tasks[0], steps: [], createdAt: new Date(nowMs - 180000).toISOString() }] }),
+    group_disabled: overlay({}, { group: { ...group, enabled: false } }),
+    no_available_member: overlay({}, { memberByBotId: new Map() }),
+    uncertain_handoff: overlay({ hasUncertainIntent: true }),
+    manually_settled: overlay({ status: "cancelled", isManuallySettled: true }),
+    permission_denied: overlay({ attentionReason: "capability_denied" }),
+    extension_limit_reached: overlay({ attentionReason: "pingpong_limit", pauseExtensionCount: 3 }),
+  };
+  for (const [reason, task] of Object.entries(cases)) {
+    assert.equal(task.resumeBlockReason, reason);
+    assert.equal(task.canResume, false);
+    assert.equal(task.resumeStrategy, undefined);
+  }
+  assert.equal(tasks[0]!.canResume, undefined);
+});
+
+test("旧群中断：七天内裸重试或引用错误消息归并，首列错误由新成员结果覆盖", () => {
+  const iso = (days: number) => new Date(Date.UTC(2026, 10, 1 + days)).toISOString();
+  const project = (content: string, days: number, meta = {}, finish = false) => projectGroupTaskBoardIncremental({
+    group: { id: "g-dev", name: "研发群" }, memberByBotId: new Map(),
+    messages: [
+      makeMsg({ seq: 1, createdAt: iso(0), content: "检查故障" }),
+      makeMsg({ seq: 2, createdAt: iso(0), senderType: "bot", senderBotId: "dev", content: "失败",
+        meta: { sourceMessageSeqs: [1], interrupted: true } }),
+      makeMsg({ seq: 3, createdAt: iso(days), content, meta }),
+      ...(finish ? [makeMsg({ seq: 4, createdAt: iso(days), senderType: "bot", senderBotId: "qa",
+        content: "已完成", meta: { sourceMessageSeqs: [1] } })] : []),
+    ],
+  }).tasks;
+  assert.equal(project("重试", 8).length, 2);
+  assert.equal(project("新需求：做别的", 1, { quote: { seq: 2 } }).length, 2);
+  for (const tasks of [project("重试", 6), project("核查失败原因", 8, { quote: { seq: 2 } })]) {
+    assert.equal(tasks.length, 1);
+    assert.equal(tasks[0]!.effectiveStatus, "running");
+  }
+  assert.equal(project("重新跑", 1, {}, true)[0]!.effectiveStatus, "done");
+});
+
+test("只读查询抢先投影不吞待发广播，版本递增，近期中断仅保留 24h 内最新五条", async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "board-version-"));
+  const now = () => new Date("2026-12-16T09:00:00Z");
+  const groupStore = new BotGroupStore(root);
+  const taskBotStore = new TaskBotStore(root, now);
+  const versions: number[] = [];
+  const store = new BotGroupTaskBoardStore({ groupStore, taskBotStore, now, getLiveActivities: () => [],
+    onBoardChanged: (_, version) => versions.push(version) });
+  t.after(async () => { await store.dispose(); await fs.rm(root, { recursive: true, force: true }); });
+  await taskBotStore.createBot({ id: "dev", name: "开发", workspacePath: root });
+  const g = await groupStore.createGroup({ id: "test-sync", name: "测试群",
+    members: [{ botId: "dev", handle: "dev", role: "lead" }] });
+  for (const hours of [25, 24, 20, 12, 10, 9, 8]) {
+    const at = new Date(now().getTime() - hours * 3600000).toISOString();
+    const m = await groupStore.appendMessage(g.id, { senderType: "user", senderName: "管理员", kind: "chat", content: "检查" + hours }, at);
+    await groupStore.appendMessage(g.id, { senderType: "bot", senderName: "开发", senderBotId: "dev", kind: "chat",
+      content: "失败", meta: { sourceMessageSeqs: [m.seq], interrupted: true } }, at);
+    store.scheduleGroupSync(g.id);
+    await store.syncGroupNow(g.id, false);
+    await store.syncGroupNow(g.id, false);
+  }
+  assert.deepEqual(versions, [1,2,3,4,5,6,7]);
+  const recent = await store.recentRoutingTasks(g.id);
+  assert.deepEqual(recent.map(r => r.rootSeq), [13,11,9,7,5]);
+  assert.ok(recent.every(r => r.attentionReason === "error_interrupted"));
+  const board = await store.getTaskBoard({ groupId: g.id, range: "7d" });
+  assert.equal(board.boardVersion, 7);
+  assert.equal(board.serverBootId, store.serverBootId);
+});

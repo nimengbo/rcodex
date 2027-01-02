@@ -1,3 +1,5 @@
+import { ResumeButton } from "./task-board-cards"
+import type { ResumeState } from "./use-task-resume"
 import { CallbackActions } from "@/components/botgroup-callback-dialog"
 import * as React from "react"
 import {
@@ -56,6 +58,15 @@ export type TaskBoardPopoverTarget =
       allTasks: BotGroupBoardTask[]
     }
 
+function ResumeAlert({ message, children }: React.PropsWithChildren<{ message: string }>) {
+  return (
+    <div role="alert" className="flex w-full flex-wrap items-center justify-between gap-1 rounded-[10px] bg-destructive-soft px-2.5 py-2 text-xs text-destructive-foreground">
+      {message}
+      {children}
+    </div>
+  )
+}
+
 function getStatusBadgeProps(task: BotGroupBoardTask): {
   label: string
   variant: "warning" | "danger" | "info" | "success" | "default"
@@ -101,6 +112,7 @@ export function TaskBoardDetailPopover({
   allTasks,
   hideGroupBadge = false,
   busyTaskId,
+  resume,
   canManualSettleTask,
   onOpenChange,
   onMutateTask,
@@ -113,6 +125,7 @@ export function TaskBoardDetailPopover({
   allTasks: readonly BotGroupBoardTask[]
   hideGroupBadge?: boolean
   busyTaskId?: string | null
+  resume?: ResumeState
   canManualSettleTask?: (task: BotGroupBoardTask) => boolean
   onOpenChange: (open: boolean) => void
   onMutateTask: (task: BotGroupBoardTask, action: TaskBoardMutateAction) => Promise<void>
@@ -136,6 +149,23 @@ export function TaskBoardDetailPopover({
     setSettlingSingle(false)
   }, [target])
 
+  const taskId = target?.kind === "task" ? target.task.id : undefined
+  const currentTask = target?.kind === "task"
+    ? allTasks.find(item => item.id === taskId && item.groupId === target.task.groupId)
+    : undefined
+  const clearFailure = resume?.clear
+  const running = currentTask?.effectiveStatus === "running"
+  const lastFailure = taskId ? resume?.failures.get(taskId) : undefined
+  const failure = running ? undefined : lastFailure
+  React.useEffect(() => {
+    if (!taskId) return
+    clearFailure?.(taskId)
+    return () => clearFailure?.(taskId)
+  }, [taskId, clearFailure])
+  React.useEffect(() => {
+    if (taskId && running && lastFailure) clearFailure?.(taskId)
+  }, [taskId, running, lastFailure, clearFailure])
+
   if (!target) return null
 
   return (
@@ -150,10 +180,17 @@ export function TaskBoardDetailPopover({
         className="w-[min(340px,calc(100vw-24px))] gap-2.5 rounded-[var(--radius-xl)] p-3 text-sm text-popover-foreground"
       >
         {target.kind === "task" && (() => {
-          const { task } = target
+          const task = currentTask
+          // 刷新后的快照决定可用操作，刚失败的请求仍需向用户说明原因。
+          if (!task || failure?.missing) {
+            return failure
+              ? <ResumeAlert message={failure.message} />
+              : <span>任务已移出当前看板</span>
+          }
+          const resumable = task.canResume === true && !!resume
           const statusBadge = getStatusBadgeProps(task)
           const mergeCandidates = getMergeablePrimaryTargets(task, allTasks)
-          const busy = busyTaskId === task.id || mergingTargetId !== null || settlingSingle
+          const busy = resume?.busy.has(task.id) || busyTaskId === task.id || mergingTargetId !== null || settlingSingle
           const settleEligible = Boolean(onSettleTask && canManualSettleTask?.(task))
           const relaySteps = boardSteps(task).slice(0, 6)
           const relTime = formatTaskBoardRelativeTime(getTaskLastExecutedAt(task))
@@ -177,7 +214,7 @@ export function TaskBoardDetailPopover({
                   )}
                 </div>
                 <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                  {hasLaterProgress && (
+                  {hasLaterProgress && !failure?.missing && (
                     <button
                       type="button"
                       title={t("回看原需求")}
@@ -256,7 +293,7 @@ export function TaskBoardDetailPopover({
                       <button
                         key={cand.id}
                         type="button"
-                        disabled={busy}
+                        disabled={busy || resume?.busy.has(cand.id)}
                         onClick={() => {
                           setMergingTargetId(cand.id)
                           void onMergeTasks(task.groupId, cand.id, task.id)
@@ -316,12 +353,29 @@ export function TaskBoardDetailPopover({
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  {failure && (
+                    <ResumeAlert message={failure.message}>
+                      <Button size="xs" variant="ghost" onClick={() => {
+                        onJumpToMessage(task.groupId, primaryJump.seq, primaryJump.fallbackSeq)
+                        onOpenChange(false)
+                      }}>打开会话 ↗</Button>
+                    </ResumeAlert>
+                  )}
+                  {resumable && (
+                    <div className="flex w-full flex-wrap items-center gap-2">
+                      <ResumeButton task={task} resume={resume} busy={busy} jump={onJumpToMessage} detail />
+                      {!failure && <Button size="md" className="max-[400px]:h-7" variant="secondary" onClick={() => {
+                        onJumpToMessage(task.groupId, primaryJump.seq, primaryJump.fallbackSeq)
+                        onOpenChange(false)
+                      }}>查看会话 <ArrowUpRightIcon className="size-3" /></Button>}
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center gap-1">
                     {settleEligible && (
                       <Button
                         type="button"
                         size="xs"
-                        variant="secondary"
+                        variant={resumable ? "ghost" : "secondary"}
                         disabled={busy}
                         title="同步后台台账并校验版本状态"
                         onClick={() => setConfirmSettleOpen(true)}
@@ -335,7 +389,7 @@ export function TaskBoardDetailPopover({
                         <Button
                           type="button"
                           size="xs"
-                          variant={settleEligible ? "ghost" : "default"}
+                          variant={resumable || settleEligible ? "ghost" : "default"}
                           disabled={busy}
                           title="仅整理看板视图，不清除后台台账与未决审批"
                           onClick={() => {
@@ -392,7 +446,7 @@ export function TaskBoardDetailPopover({
                     )}
                   </div>
 
-                  <Button
+                  {!resumable && !failure && <Button
                     type="button"
                     size="xs"
                     variant="secondary"
@@ -403,7 +457,7 @@ export function TaskBoardDetailPopover({
                   >
                     {primaryJumpLabel}
                     <ArrowUpRightIcon data-icon="inline-end" className="size-3" />
-                  </Button>
+                  </Button>}
                 </div>
               )}
             </>
@@ -411,7 +465,9 @@ export function TaskBoardDetailPopover({
         })()}
 
         {target.kind === "step" && (() => {
-          const { task, step } = target
+          const task = allTasks.find(item => item.id === target.task.id)
+          const step = task?.steps.find(item => item.id === target.step.id)
+          if (!task || !step) return <span>该步骤已移出当前看板</span>
           const stateMeta = getStepStateLabel(step.state)
           const duration = formatTaskBoardStepDuration(step.durationMs)
           const stepJump = resolveStepJump(task, step)
@@ -485,8 +541,9 @@ export function TaskBoardDetailPopover({
         })()}
 
         {target.kind === "merge" && (() => {
-          const { mergeGroup, allTasks: mergedList } = target
-          const busy = unmergingId !== null
+          const { mergeGroup } = target
+          const mergedList = allTasks.filter(task => task.mergeGroupId === mergeGroup.id)
+          const busy = unmergingId !== null || mergedList.some(task => resume?.busy.has(task.id))
           return (
             <>
               <div className="flex items-center justify-between gap-2">

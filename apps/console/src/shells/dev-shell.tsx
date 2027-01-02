@@ -45,6 +45,7 @@ import {
   subscribeMemoryJump,
 } from "@/lib/memory-api"
 import { useRequestEpoch } from "@/hooks/use-request-epoch"
+import { useBoardSignals } from "@/components/task-board/use-board-signals"
 import { consoleRealtime } from "@/lib/console-realtime"
 import type { ConsoleRealtimeStatus } from "@/lib/console-realtime"
 import {
@@ -771,7 +772,14 @@ function DevConsoleRoot({
 
   const badgeRequestId = React.useRef(0)
   const hasOpenTasks = taskBoardBadge.attentionCount + taskBoardBadge.runningCount > 0
-  const refreshTaskBoardBadge = React.useCallback(() => {
+  const badgeFlight = React.useRef({ busy: false, pending: false })
+  const refreshTaskBoardBadge = React.useCallback(function refreshBadge() {
+    const state = badgeFlight.current
+    if (state.busy) {
+      state.pending = true
+      return
+    }
+    state.busy = true
     const authEpoch = authEpochRef.current
     const requestId = ++badgeRequestId.current
     void gatewayApi
@@ -788,24 +796,17 @@ function DevConsoleRoot({
         })
       })
       .catch(() => {})
+      .finally(() => {
+        state.busy = false
+        if (state.pending) {
+          state.pending = false
+          if (!document.hidden) refreshBadge()
+        }
+      })
   }, [])
 
-  React.useEffect(() => {
-    refreshTaskBoardBadge()
-    const timerId = window.setInterval(() => {
-      if (document.visibilityState === "visible") refreshTaskBoardBadge()
-    }, 10_000)
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === "visible") refreshTaskBoardBadge()
-    }
-    window.addEventListener("focus", onFocusOrVisible)
-    document.addEventListener("visibilitychange", onFocusOrVisible)
-    return () => {
-      window.clearInterval(timerId)
-      window.removeEventListener("focus", onFocusOrVisible)
-      document.removeEventListener("visibilitychange", onFocusOrVisible)
-    }
-  }, [refreshTaskBoardBadge])
+  React.useEffect(() => { refreshTaskBoardBadge() }, [refreshTaskBoardBadge])
+  useBoardSignals(true, refreshTaskBoardBadge)
 
   React.useEffect(() => {
     if (!botsLoadedRef.current) void refreshBots()

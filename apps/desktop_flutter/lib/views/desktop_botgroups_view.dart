@@ -556,6 +556,8 @@ class _DesktopBotGroupsViewState extends State<DesktopBotGroupsView> {
     );
     final groupId = _selectedGroup?.id;
     switch (event) {
+      case BotGroupTaskBoardChangedEvent():
+        widget.onBadgeSync?.call();
       case BotGroupUpdateEvent(:final groupId, :final latestSeq):
         if (groupId != null && groupId == _selectedGroup?.id) {
           final sseHealthy = _realtime?.isBotGroupSseHealthy(groupId) ?? false;
@@ -2268,6 +2270,8 @@ class _DesktopBotGroupsViewState extends State<DesktopBotGroupsView> {
       _BotGroupDrawerKind.board => SizedBox(
         width: 380,
         child: DesktopTaskBoard(
+          realtime: _realtime,
+          realtimeEvents: widget.realtimeEvents,
           data: widget.data,
           foreground: widget.foreground,
           initialGroupId: group.id,

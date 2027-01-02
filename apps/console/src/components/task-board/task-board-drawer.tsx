@@ -96,11 +96,16 @@ export function TaskBoardGroupDrawer({
     loading,
     errorText,
     busyTaskId,
+    resume,
     refresh,
     mutateTask,
     mergeTasks,
     unmerge,
   } = useTaskBoardData({
+    onResumed: task => setDrillTarget(prev =>
+      prev?.kind === "task" && prev.task.id === task.id ? null : prev
+    ),
+    refreshSignal,
     active: open && Boolean(groupId),
     groupId,
     range,
@@ -127,9 +132,9 @@ export function TaskBoardGroupDrawer({
   const { refreshActiveTasks } = settle
   React.useEffect(() => {
     if (!open || refreshSignal === 0) return
-    void refresh(true)
-    void refreshActiveTasks()
-  }, [open, refreshSignal, refresh, refreshActiveTasks])
+    const timer = window.setTimeout(() => void refreshActiveTasks(), 250)
+    return () => window.clearTimeout(timer)
+  }, [open, refreshSignal, refreshActiveTasks])
 
   React.useEffect(() => {
     if (!open) return
@@ -353,6 +358,7 @@ export function TaskBoardGroupDrawer({
                         )
                         return (
                           <TaskBoardMiniCard
+                            resume={resume}
                             key={task.id}
                             task={task}
                             lowPowerFlow={
@@ -393,6 +399,7 @@ export function TaskBoardGroupDrawer({
       </ScrollArea>
 
       <TaskBoardDetailPopover
+        resume={resume}
         target={drillTarget}
         allTasks={tasks}
         hideGroupBadge

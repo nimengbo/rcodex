@@ -10,6 +10,7 @@ import 'package:rcodex_protocol/models/auth_config.dart';
 import 'package:rcodex_protocol/models/botgroup.dart';
 import 'package:rcodex_protocol/models/needs_input.dart';
 import 'package:rcodex_protocol/models/remote_session.dart';
+import 'package:rcodex_protocol/models/task_board.dart';
 import 'package:rcodex_protocol/services/gateway_endpoint.dart';
 
 import 'desktop_botgroup_feed_cache.dart';
@@ -104,11 +105,30 @@ final class BotGroupUpdateEvent extends DesktopRealtimeEvent {
     this.groupId,
     this.latestSeq,
     this.reason,
+    this.boardVersion = const TaskBoardVersion(),
   }) : super(timestamp);
 
+  final TaskBoardVersion boardVersion;
+  bool get affectsBoard => const {
+    null,
+    'task_board_changed',
+    'task-status',
+    'live',
+    'ask_updated',
+  }.contains(reason);
   final String? groupId;
   final int? latestSeq;
   final String? reason;
+}
+
+final class BotGroupTaskBoardChangedEvent extends DesktopRealtimeEvent {
+  const BotGroupTaskBoardChangedEvent(
+    super.timestamp,
+    this.groupId,
+    this.version,
+  );
+  final String groupId;
+  final TaskBoardVersion version;
 }
 
 final class TaskBotUpdateEvent extends DesktopRealtimeEvent {
@@ -500,6 +520,7 @@ final class DesktopRealtimeClient {
             BotGroupUpdateEvent(
               timestamp: timestamp,
               groupId: payload['groupId']?.toString(),
+              boardVersion: TaskBoardVersion.fromJson(payload),
               latestSeq: (payload['latestSeq'] as num?)?.toInt(),
               reason: payload['reason']?.toString(),
             ),
@@ -732,6 +753,16 @@ final class DesktopRealtimeClient {
         return;
       }
 
+      if (eventName == 'task_board_changed') {
+        _events.add(
+          BotGroupTaskBoardChangedEvent(
+            ts,
+            groupId,
+            TaskBoardVersion.fromJson(payload ?? json),
+          ),
+        );
+        return;
+      }
       if (eventName == 'live_delta' && payload != null) {
         _events.add(BotGroupDeltaEvent(ts, groupId, payload));
         return;

@@ -6,14 +6,16 @@ import {
   BOARD_MAX_STEPS_PER_TASK,
   BOARD_UNCLAIMED_TIMEOUT_MS,
   type BoardMemberProfile,
+  type BoardTaskResumeBlockReason,
   type BoardStepState,
   type BoardTaskAttentionReason,
   type BoardTaskEdge,
   type BoardTaskStep,
   type BotGroupBoardTask,
 } from "./botgroup-task-board-types.js";
-import type { BotGroupTaskLedgerFile, PersistedTaskStatus } from "./botgroup-task-ledger.js";
+import { currentWaveIntents, isPermissionDenied, isLimitAttention, type BotGroupTaskLedgerFile, type PersistedTaskStatus } from "./botgroup-task-ledger.js";
 import {
+  BOTGROUP_MAX_PAUSE_EXTENSIONS,
   isBotGroupProgressMessage,
   type BotGroupConfig,
   type BotGroupLiveMemberActivity,
@@ -32,6 +34,13 @@ export interface LedgerTaskBoardSnapshot {
   rootSeq: number;
   status: PersistedTaskStatus;
   attentionReason?: string;
+  hasUncertainIntent?: boolean;
+  isManuallySettled?: boolean;
+  isPermissionDenied?: boolean;
+  pauseExtensionCount?: number;
+  retryWaveKey?: string;
+  synthesizerBotId?: string;
+  canRetrySynthesis?: boolean;
   /** intents.some(i => inFlight(i))，即 prepared / dispatched / steered / uncertain */
   hasInFlightIntent: boolean;
   /** handoffReceipts?.some(r => r.state === "accepted") */
@@ -71,7 +80,12 @@ export function extractLedgerTaskBoardSnapshots(
 ): Map<number, LedgerTaskBoardSnapshot> {
   const snapshots = new Map<number, LedgerTaskBoardSnapshot>();
   for (const record of Object.values(file.tasks ?? {})) {
-    const intents = record.intents ?? [];
+    const intents = currentWaveIntents(record);
+    const wave = record.waves?.[record.identity.taskId + ":w:" + (record.nextWaveOrdinal - 1)];
+    const canRetrySynthesis = record.status === "needs_attention" && wave?.synthesisState === "attention"
+      && !!wave.synthesizerBotId && !intents.some(i => IN_FLIGHT_INTENT_STATUSES.has(i.status))
+      && wave.participantBotIds.length > 0 && wave.participantBotIds.every(id =>
+        wave.branchResults[id]?.botId === id && ["completed", "passed", "failed"].includes(wave.branchResults[id]!.status));
     const participants = new Set(intents.map((i) => i.targetBotId));
     const resolvedBots = new Set(
       intents
@@ -88,6 +102,11 @@ export function extractLedgerTaskBoardSnapshots(
       rootSeq: record.identity.rootSeq,
       status: record.status,
       ...(record.attentionReason ? { attentionReason: record.attentionReason } : {}),
+      hasUncertainIntent: intents.some(i => i.status === "uncertain"),
+      isManuallySettled: record.manuallySettled === true,
+      isPermissionDenied: isPermissionDenied(record.attentionReason),
+      pauseExtensionCount: record.pauseExtensionCount ?? 0,
+      ...(canRetrySynthesis ? { canRetrySynthesis, retryWaveKey: wave.waveKey, synthesizerBotId: wave.synthesizerBotId } : {}),
       hasInFlightIntent: intents.some((i) => IN_FLIGHT_INTENT_STATUSES.has(i.status)),
       hasPendingReceipt: Boolean(record.handoffReceipts?.some((r) => r.state === "accepted")),
       hasWaitingSynthesis: Object.values(record.waves ?? {}).some((w) =>
@@ -127,7 +146,7 @@ export function buildLedgerSnapshotsSignature(
   return [...snapshots.values()]
     .sort((a, b) => a.rootSeq - b.rootSeq)
     .map((s) =>
-      `${s.taskId}:${s.status}:${s.attentionReason ?? ""}:${s.hasInFlightIntent ? 1 : 0}:${s.hasPendingReceipt ? 1 : 0}:${s.hasWaitingSynthesis ? 1 : 0}:${s.hasPendingAsk ? 1 : 0}:${s.wholeTaskCancelled ? 1 : 0}:${s.expectedParticipants}:${s.unwaivedCancelledCount}`,
+      `${s.taskId}:${s.status}:${s.attentionReason ?? ""}:${s.hasInFlightIntent ? 1 : 0}:${s.hasPendingReceipt ? 1 : 0}:${s.hasWaitingSynthesis ? 1 : 0}:${s.hasPendingAsk ? 1 : 0}:${s.wholeTaskCancelled ? 1 : 0}:${s.expectedParticipants}:${s.unwaivedCancelledCount}:${s.hasUncertainIntent}:${s.isManuallySettled}:${s.pauseExtensionCount}:${s.retryWaveKey ?? ""}`,
     )
     .join("|");
 }
@@ -606,11 +625,9 @@ export function reconcileBoardTaskWithLedger(
     delete task.completedAt;
     edgeChanged = stripTerminalEdges(task);
   } else if (isWholeTaskCancelled) {
-    // 整单取消绝不升级为 done 或滞留 running；保持既有 attention，若原为 done/running 则转 attention/error_interrupted（非 partial_cancelled），剥离 terminal 完成边并尊重 manualOverride。
-    if (task.autoStatus === "done" || task.autoStatus === "running") {
-      task.autoStatus = "attention";
-      task.attentionReason = "error_interrupted";
-    }
+    // 已登记的整单停止优先于运行时按时长推断的“无人认领”占位。
+    task.autoStatus = "attention";
+    task.attentionReason = "error_interrupted";
     delete task.completedAt;
     edgeChanged = stripTerminalEdges(task);
   } else if (isPartialCancelled && !isExplicitError && !isStaleRunning) {
@@ -747,7 +764,7 @@ function resolveNextStepParentsAndCol(input: {
     Boolean(input.senderBotId)
     && !nonUnclaimed.some((s) => s.col === 0 && s.botId === input.senderBotId);
 
-  if (allAtColZero && onlyRootTrigger && notYetInColZero) {
+  if (allAtColZero && onlyRootTrigger && notYetInColZero && !nonUnclaimed.some(s => s.state === "error")) {
     return { parentSteps: [], col: 0 };
   }
 
@@ -815,6 +832,15 @@ function resolveTargetTaskForTrigger(
   return fallback;
 }
 
+export const BARE_CONTINUE = /^(?:@\S+\s+)?(?:继续|继续推进|接着做|继续做|重新跑|重试)[。！!]?$/u;
+export const NEW_TASK = /^(?:@\S+\s+)*(?:新需求|新功能|新问题|新\s*bug|另一个|另外|另开|独立任务)/iu;
+export const CONTINUE_WINDOW_MS = 7 * 24 * 60 * 60_000;
+
+export function isInterruptedTask(task: BotGroupBoardTask) {
+  return task.effectiveStatus === "attention"
+    && (task.attentionReason === "error_interrupted" || task.attentionReason === "partial_cancelled");
+}
+
 function findMergeTargetTask(
   msg: BotGroupMessage,
   tasksById: ReadonlyMap<string, BotGroupBoardTask>,
@@ -836,6 +862,13 @@ function findMergeTargetTask(
     return age >= 0 && (target.effectiveStatus !== "done" || age <= 60 * 60_000) ? target : undefined;
   }
 
+  if (NEW_TASK.test(msg.content.trim())) return undefined;
+  const quoteSeq = (msg.meta?.quote as { seq?: number } | undefined)?.seq;
+  if (quoteSeq !== undefined) {
+    const quoted = tasksById.get(seqToTaskId.get(quoteSeq) ?? "");
+    return quoted && (quoted.effectiveStatus === "running" || isInterruptedTask(quoted)) ? quoted : undefined;
+  }
+  const bare = BARE_CONTINUE.test(msg.content.trim()) && !msg.attachments?.length;
   const ids = new Set<string>();
   // busyDeferredBotIds 仅说明成员忙碌，只有真实插话或插话降级才携带续接意图。
   for (const list of [msg.meta?.steeredBotIds, msg.meta?.steerFallbackBotIds]) {
@@ -844,12 +877,9 @@ function findMergeTargetTask(
   const directed = ids.size > 0;
   const decision = isAskUserDecisionMessage(msg);
   const short = isShortConfirmationMessage(msg);
-  if (!directed && !decision && !short) return undefined;
+  if (!directed && !decision && !short && !bare) return undefined;
   // 忙碌队列也承载独立新任务，明确另起的话题不能仅凭同一接收人归并。
-  if (directed) {
-    const body = msg.content.replace(/^(?:@[\w\p{L}.-]+[\s,，、]*)+/u, "").trim();
-    if (/^(?:新需求|新功能|新问题|新\s*bug|另一个|另外|另开|独立任务)/iu.test(body)) return undefined;
-  } else {
+  if (!directed) {
     const owner = resolveInitialOwner(msg, memberByBotId);
     if (owner?.botId) ids.add(owner.botId);
   }
@@ -862,10 +892,11 @@ function findMergeTargetTask(
     if (task.effectiveStatus === "ignored" || (done && directed && !short && !decision)) continue;
     const updated = Date.parse(task.updatedAt);
     const age = msgMs - updated;
-    if (!(age >= 0 && age <= (done ? BOARD_DONE_FOLLOWUP_MS : BOARD_AUTO_MERGE_WINDOW_MS))) continue;
+    const resume = bare && isInterruptedTask(task);
+    if (!(age >= 0 && age <= (done ? BOARD_DONE_FOLLOWUP_MS : resume ? CONTINUE_WINDOW_MS : BOARD_AUTO_MERGE_WINDOW_MS))) continue;
     const matches = ids.size > 0 && ((task.owner?.botId && ids.has(task.owner.botId))
       || task.steps.some(step => step.botId && ids.has(step.botId)));
-    const rank = done ? 0 : decision && !directed && task.attentionReason === "waiting_user" ? 3 : matches ? 2 : 1;
+    const rank = resume ? 4 : done ? 0 : decision && !directed && task.attentionReason === "waiting_user" ? 3 : matches ? 2 : 1;
     if (rank > bestRank || (rank === bestRank && (updated > bestTime
       || (updated === bestTime && task.latestSeq > (best?.latestSeq ?? 0))))) {
       best = task;
@@ -1069,6 +1100,7 @@ export function projectGroupTaskBoardIncremental(input: {
         roleLabel: member.roleLabel,
         ...(member.avatar ? { avatar: member.avatar } : {}),
         state,
+        ...(isPermissionDenied(msg.meta?.failureReason) ? { permissionDenied: true } : {}),
         seq: msg.seq,
         at: msg.createdAt,
         ...(usageDuration !== undefined ? { durationMs: usageDuration } : {}),
@@ -1153,6 +1185,7 @@ export function projectGroupTaskBoardIncremental(input: {
           roleLabel: member.roleLabel,
           ...(member.avatar ? { avatar: member.avatar } : {}),
           state: "error",
+          ...(isPermissionDenied(msg.meta?.failureReason) ? { permissionDenied: true } : {}),
           seq: msg.seq,
           at: msg.createdAt,
           summary: formatBoardFailureSummary(
@@ -1200,7 +1233,7 @@ export function projectGroupTaskBoardIncremental(input: {
  * - 始终保持 `manualOverride` 高于自动规则（不覆写用户已校准的 `done`/`ignored`）。
  */
 export function overlayTaskBoardRuntimeState(input: {
-  group: Pick<BotGroupConfig, "id" | "name">;
+  group: Pick<BotGroupConfig, "id" | "name"> & Partial<Pick<BotGroupConfig, "enabled">>;
   tasks: readonly BotGroupBoardTask[];
   liveActivities: readonly BotGroupLiveMemberActivity[];
   memberByBotId: ReadonlyMap<string, BoardMemberProfile>;
@@ -1252,6 +1285,7 @@ export function overlayTaskBoardRuntimeState(input: {
     activitiesByTaskId.set(targetTask.id, list);
   }
 
+  const enabled = new Set([...input.memberByBotId.values()].filter(m => m.enabled !== false).map(m => m.botId));
   for (const task of cloned) {
     const liveList = activitiesByTaskId.get(task.id) ?? [];
     if (liveList.length > 0) {
@@ -1373,24 +1407,61 @@ export function overlayTaskBoardRuntimeState(input: {
     }
 
     // 若已传入台账内存摘要，按统一状态机阻断交棒空窗/待汇总误跳 done，并处理僵死/异常/部分取消防卡死。
-    if (input.ledgerSnapshots && input.ledgerSnapshots.size > 0) {
-      const snapshot = resolveTaskLedgerSnapshot(task, input.ledgerSnapshots);
-      if (snapshot) {
-        const hasWaitingLiveActivity = liveList.some(
-          (l) => l.status === "waiting_approval" || l.status === "waiting_input",
-        );
-        reconcileBoardTaskWithLedger(task, snapshot, {
-          hasLiveActivity: liveList.length > 0,
-          hasWaitingLiveActivity,
-          nowMs: input.nowMs,
-          staleRunningMs: input.staleRunningMs,
-        });
-      }
+    const snapshot = input.ledgerSnapshots && resolveTaskLedgerSnapshot(task, input.ledgerSnapshots);
+    if (snapshot) {
+      const hasWaitingLiveActivity = liveList.some(
+        (l) => l.status === "waiting_approval" || l.status === "waiting_input",
+      );
+      reconcileBoardTaskWithLedger(task, snapshot, {
+        hasLiveActivity: liveList.length > 0,
+        hasWaitingLiveActivity,
+        nowMs: input.nowMs,
+        staleRunningMs: input.staleRunningMs,
+      });
     }
 
     // manualOverride 始终优先于自动规则。
     task.effectiveStatus = task.manualOverride ? task.manualOverride.status : task.autoStatus;
+    Object.assign(task, evaluateTaskResumeEligibility(task, {
+      snapshot, groupEnabled: input.group.enabled !== false, enabledMemberCount: enabled.size,
+      hasLiveActivity: liveList.length > 0, nowMs: input.nowMs, staleRunningMs: input.staleRunningMs,
+      synthesizerEnabled: !!snapshot?.synthesizerBotId && enabled.has(snapshot.synthesizerBotId),
+    }));
   }
 
   return cloned;
+}
+
+/** 仅在运行时投影，客户端与写入前的资格复核共用同一判定。 */
+export function evaluateTaskResumeEligibility(task: BotGroupBoardTask, ctx: {
+  snapshot?: LedgerTaskBoardSnapshot;
+  groupEnabled: boolean;
+  enabledMemberCount: number;
+  hasLiveActivity: boolean;
+  nowMs: number;
+  staleRunningMs?: number;
+  synthesizerEnabled?: boolean;
+}): Pick<BotGroupBoardTask, "canResume" | "resumeBlockReason" | "resumeStrategy"> {
+  const block = (resumeBlockReason: BoardTaskResumeBlockReason) => ({ canResume: false, resumeBlockReason });
+  const s = ctx.snapshot;
+  if (task.effectiveStatus === "ignored" || task.manualOverride?.status === "ignored") return block("ignored");
+  if (task.effectiveStatus === "done" || task.manualOverride?.status === "done") return block("already_done");
+  if (task.effectiveStatus === "running") return block("already_running");
+  if (task.attentionReason === "waiting_user" || s?.hasPendingAsk || s?.status === "waiting_user"
+      || task.steps.some(step => step.state === "waiting")) return block("waiting_user");
+  if (ctx.hasLiveActivity || (s?.status === "running"
+      && ctx.nowMs - Date.parse(s.updatedAt) < (ctx.staleRunningMs ?? BOARD_LEDGER_STALE_RUNNING_MS))) return block("already_running");
+  if (task.attentionReason === "unclaimed") return block("unclaimed");
+  if (!ctx.groupEnabled) return block("group_disabled");
+  if (!ctx.enabledMemberCount) return block("no_available_member");
+  if (s?.hasUncertainIntent) return block("uncertain_handoff");
+  if (s?.isManuallySettled) return block("manually_settled");
+  const error = [...task.steps].reverse().find(step => step.state === "error");
+  if (s?.isPermissionDenied || isPermissionDenied(s?.attentionReason) || error?.permissionDenied
+      || /\b(?:capability_denied|workspace_not_allowed)\b/.test(error?.summary ?? "")) return block("permission_denied");
+  if (isLimitAttention(s?.attentionReason) && (s?.pauseExtensionCount ?? 0) >= BOTGROUP_MAX_PAUSE_EXTENSIONS)
+    return block("extension_limit_reached");
+  if (!isInterruptedTask(task)) return { canResume: false };
+  const retry = task.attentionReason === "error_interrupted" && s?.canRetrySynthesis && ctx.synthesizerEnabled !== false;
+  return { canResume: true, resumeStrategy: retry ? "retry_synthesis" : "continue_task" };
 }

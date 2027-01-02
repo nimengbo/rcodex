@@ -122,81 +122,91 @@ extension _BoardCards on _BoardState {
     return Padding(
       key: ValueKey((task.groupId, task.id)),
       padding: const EdgeInsets.only(bottom: 8),
-      child: DesktopSurface(
-        elevation: isSelected ? DesktopElevation.l3 : DesktopElevation.l2,
-        radius: DesktopRadius.lg,
-        borderColor: isSelected
-            ? tokens.brandDot.withValues(alpha: 0.45)
-            : null,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(DesktopRadius.lg),
-          onTapUp: (event) => select(task, event.globalPosition),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 8,
-              children: [
-                Text(
-                  task.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: DesktopType.ui,
-                ),
-                if (group == null || attention || task.mergeId.isNotEmpty)
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      if (group == null)
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 140),
-                          child: DesktopBadge(task.groupName),
-                        ),
-                      if (attention)
-                        DesktopBadge(
-                          attentionLabel(task.reason),
-                          tone: task.reason == 'error_interrupted'
-                              ? DesktopTone.danger
-                              : DesktopTone.warning,
-                        ),
-                      if (task.mergeId.isNotEmpty)
-                        const DesktopBadge(
-                          '已合并',
-                          leading: DesktopIcon(
-                            DesktopGlyph.gitBranch,
-                            size: 12,
+      child: landing(
+        task,
+        DesktopSurface(
+          elevation: isSelected ? DesktopElevation.l3 : DesktopElevation.l2,
+          radius: DesktopRadius.lg,
+          borderColor: isSelected
+              ? tokens.brandDot.withValues(alpha: 0.45)
+              : null,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(DesktopRadius.lg),
+            onTapUp: (event) => select(task, event.globalPosition),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 8,
+                children: [
+                  Text(
+                    task.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: DesktopType.ui,
+                  ),
+                  if (group == null ||
+                      attention ||
+                      task.mergeId.isNotEmpty ||
+                      task.canResume)
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (group == null)
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 140),
+                            child: DesktopBadge(task.groupName),
                           ),
+                        if (attention)
+                          DesktopBadge(
+                            attentionLabel(task.reason),
+                            tone: task.reason == 'error_interrupted'
+                                ? DesktopTone.danger
+                                : DesktopTone.warning,
+                          ),
+                        if (task.mergeId.isNotEmpty)
+                          const DesktopBadge(
+                            '已合并',
+                            leading: DesktopIcon(
+                              DesktopGlyph.gitBranch,
+                              size: 12,
+                            ),
+                          ),
+                        if (task.canResume) resumeButton(task),
+                      ],
+                    ),
+                  Row(
+                    spacing: 4,
+                    children: [
+                      if (owner.isNotEmpty) avatar(task.owner),
+                      Expanded(
+                        child: Text(
+                          owner.isEmpty ? (attention ? '待认领' : '处理中') : owner,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: DesktopType.caption,
                         ),
+                      ),
+                      Tooltip(
+                        message: date?.toLocal().toString() ?? '',
+                        child: DesktopMetaText(relativeTime(date)),
+                      ),
+                      if (task.status != BoardStatus.done)
+                        icon(
+                          DesktopGlyph.check,
+                          '标为完成',
+                          _resuming.contains(task.id)
+                              ? null
+                              : () => mutate(task, TaskAction.markDone),
+                        ),
+                      icon(DesktopGlyph.open, '跳至原消息', () => jump(task)),
                     ],
                   ),
-                Row(
-                  spacing: 4,
-                  children: [
-                    if (owner.isNotEmpty) avatar(task.owner),
-                    Expanded(
-                      child: Text(
-                        owner.isEmpty ? (attention ? '待认领' : '处理中') : owner,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: DesktopType.caption,
-                      ),
-                    ),
-                    Tooltip(
-                      message: date?.toLocal().toString() ?? '',
-                      child: DesktopMetaText(relativeTime(date)),
-                    ),
-                    if (task.status != BoardStatus.done)
-                      icon(
-                        DesktopGlyph.check,
-                        '标为完成',
-                        () => mutate(task, TaskAction.markDone),
-                      ),
-                    icon(DesktopGlyph.open, '跳至原消息', () => jump(task)),
-                  ],
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

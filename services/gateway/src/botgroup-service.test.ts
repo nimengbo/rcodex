@@ -3041,3 +3041,210 @@ test("PATROL-41：停摆态三通道同步、三级互斥、POST /resume 幂等/
   assert.equal(Object.hasOwn(viewAfterReset!.stats, "pauseState"), true);
   assert.equal(viewAfterReset?.stats.pauseState, null);
 });
+
+test("任务看板继续：双端并发、幂等键、待拍板隔离、版本广播和失败波次结算", async t => {
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const env = await setupEnv(async () => { await hold; return "已修复"; });
+  const { service, botGroupStore: store } = env;
+  t.after(async () => { release(); await service.waitForIdle(); await env.cleanup(); });
+  const g = await service.createGroup({ name: "看板重试", workspacePath: env.repoDir,
+    orchestration: { taskIsolationMode: "enforced" },
+    members: [{ botId: "lead-claude", role: "lead", handle: "lead" }] });
+  await service.initializeLedger(g.id);
+  const ledger = service.ledger(g.id);
+  const root = await store.appendMessage(g.id, { senderType: "user", senderName: "管理员", kind: "chat", content: "排查异常" });
+  const record = await ledger.createTask({ groupId: g.id, origin: "human", taskId: `${g.id}:${root.seq}`, rootSeq: root.seq },
+    ["lead-claude"], root.id, "lead-claude");
+  const error = await store.appendMessage(g.id, { senderType: "bot", senderName: "研发", senderBotId: "lead-claude",
+    kind: "chat", content: "失败", meta: { interrupted: true, sourceMessageSeqs: [root.seq] } });
+  await ledger.recordOutcome(record.identity.taskId, undefined, { botId: "lead-claude", intentId: record.intents[0]!.intentId,
+    status: "failed", resultSeq: error.seq });
+  const other = await store.appendMessage(g.id, { senderType: "user", senderName: "管理员", kind: "chat", content: "另一项工作" });
+  const ask = await store.appendMessage(g.id, { senderType: "bot", senderBotId: "lead-claude", senderName: "研发", kind: "chat",
+    content: "请确认", meta: { askUser: true, askUserQuestion: "是否继续？", sourceMessageSeqs: [other.seq] } });
+  const board = await service.getTaskBoard({ groupId: g.id });
+  const card = board.tasks.find(task => task.rootSeq === root.seq)!;
+  assert.equal(card.canResume, true);
+  const events: unknown[] = [];
+  const notices: number[] = [];
+  service.subscribe(g.id, event => { if (event.type === "task_board_changed") events.push(event.payload); });
+  service.onGroupUpdate(event => { if (event.reason === "task_board_changed") notices.push(event.boardVersion!); });
+  const post = async (clientRequestId: string, taskId = card.id, api = "", authorized = true) => {
+    const res = await handleBotGroupRoute({ method: "POST", authorized,
+      pathname: api + "/botgroups/" + g.id + "/task-board/tasks/" + taskId + "/resume",
+      searchParams: new URLSearchParams(), readBody: async limit => {
+        assert.equal(limit, 8192);
+        return { clientRequestId, expectedUpdatedAt: "old" };
+      } }, service);
+    assert.ok(res);
+    return { status: res.status, body: res.body as Record<string, any> };
+  };
+  const key = "request-one";
+  assert.equal((await post(key, card.id, "", false)).status, 401);
+  assert.equal((await post("bad")).body.error, "botgroup_invalid_client_request_id");
+  const waitingId = board.tasks.find(task => task.rootSeq === other.seq)!.id;
+  assert.equal((await post("waiting-key", waitingId)).body.error, "botgroup_task_waiting_user");
+  const [first, duplicate, collision, conflict] = await Promise.all([
+    post(key, card.id, "/api"), post(key), post("request-two"), post(key, waitingId),
+  ]);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.body.strategy, "continue_task");
+  assert.equal(first.body.task.effectiveStatus, "running");
+  assert.equal(first.body.task.canResume, false);
+  assert.ok(first.body.boardVersion > board.boardVersion!);
+  assert.equal(first.body.serverBootId, board.serverBootId);
+  assert.ok(notices.includes(first.body.boardVersion));
+  assert.ok(events.some(e => (e as { boardVersion: number }).boardVersion === first.body.boardVersion));
+  assert.equal(duplicate.body.deduped, true);
+  assert.equal(collision.status, 409);
+  assert.equal(collision.body.error, "botgroup_task_already_running");
+  assert.equal(collision.body.task.id, card.id);
+  assert.equal(conflict.body.error, "botgroup_resume_id_conflict");
+  assert.equal((await post(key, waitingId)).status, 409);
+  assert.equal((await post("request-three")).body.alreadyRunning, true);
+  assert.equal((await post(key)).body.deduped, true);
+  assert.deepEqual((await store.getMessageIndex(g.id)).pendingAsks?.map(a => a.seq), [ask.seq]);
+  release();
+  await service.waitForIdle();
+  assert.equal(env.sessions.calls.length, 1);
+  const settled = await ledger.getTask(record.identity.taskId);
+  assert.equal(settled?.status, "completed");
+  assert.equal(settled?.resumedFromWaveOrdinal, 2);
+  assert.deepEqual(settled?.intents.map(i => i.status), ["failed", "completed"]);
+  const after = await service.getTaskBoard({ groupId: g.id });
+  assert.equal(after.tasks.length, 2);
+  assert.equal(after.tasks.find(task => task.id === card.id)?.effectiveStatus, "done");
+});
+
+test("任务看板继续：原波次分支齐备时仅重试汇总，无新增管理员消息", async t => {
+  let count = 0;
+  const env = await setupEnv(() => {
+    count++;
+    if (count > 2 && count <= 5) throw new Error("context_length_exceeded");
+    return count <= 2 ? "分支完成" : "汇总完成";
+  });
+  const { service } = env;
+  t.after(async () => { await service.waitForIdle(); await env.cleanup(); });
+  const g = await service.createGroup({ name: "看板继续汇总", workspacePath: env.repoDir,
+    orchestration: { taskIsolationMode: "enforced" }, members: [
+      { botId: "lead-claude", role: "lead", handle: "lead" }, { botId: "qa-gemini", role: "reviewer", handle: "qa" }] });
+  await service.sendGroupMessage(g.id, { content: "@lead @qa 核实需求" });
+  await service.waitForIdle();
+  const [card] = (await service.getTaskBoard({ groupId: g.id })).tasks;
+  assert.equal(card?.resumeStrategy, "retry_synthesis");
+  const result = await service.resumeTaskBoardTask(g.id, card!.id);
+  assert.equal(result.strategy, "retry_synthesis");
+  assert.equal(result.messageSeq, card!.latestSeq);
+  await service.waitForIdle();
+  assert.equal(count, 6);
+  assert.equal((await service.getTimeline(g.id)).messages.filter(m => m.senderType === "user").length, 1);
+  assert.equal((await service.getTaskBoard({ groupId: g.id })).tasks[0]?.effectiveStatus, "done");
+});
+
+test("任务看板继续：单成员群显式、裸继续和引用错误均复用中断原卡", async t => {
+  const env = await setupEnv(() => "续跑成功");
+  const { service, botGroupStore: store } = env;
+  t.after(async () => { await service.waitForIdle(); await env.cleanup(); });
+  const g = await service.createGroup({ name: "群内继续", workspacePath: env.repoDir,
+    orchestration: { taskIsolationMode: "enforced" },
+    members: [{ botId: "lead-claude", role: "lead", handle: "lead" }] });
+  await service.initializeLedger(g.id);
+  const ledger = service.ledger(g.id);
+  for (const status of ["failed", "cancelled", "needs_attention"] as const) {
+    const at = new Date(Date.now() - 2 * 3600000).toISOString();
+    const root = await store.appendMessage(g.id, { senderType: "user", senderName: "管理员", kind: "chat", content: "新需求 " + status }, at);
+    const record = await ledger.createTask({ groupId: g.id, origin: "human", taskId: `${g.id}:${root.seq}`, rootSeq: root.seq },
+      ["lead-claude"], root.id, "lead-claude");
+    const error = await store.appendMessage(g.id, { senderType: "bot", senderName: "研发", senderBotId: "lead-claude",
+      kind: "chat", content: "失败", meta: { interrupted: true, sourceMessageSeqs: [root.seq] } }, at);
+    await ledger.write(file => {
+      const task = file.tasks[record.identity.taskId]!;
+      task.status = status;
+      task.intents[0]!.status = status === "cancelled" ? "cancelled" : "failed";
+      task.updatedAt = at;
+    });
+    const send = await service.sendGroupMessage(g.id, status === "needs_attention" ?
+      { content: "排查一下原因", replyToSeq: error.seq } :
+      { content: status === "failed" ? "接着做" : "继续推进 #" + root.seq });
+    assert.equal(send.userMessage.meta?.continueTaskRootSeq, root.seq);
+    await service.waitForIdle();
+    assert.equal((await ledger.getTask(record.identity.taskId))?.status, "completed");
+    const board = await service.getTaskBoard({ groupId: g.id, range: "7d" });
+    assert.equal(board.tasks.find(task => task.rootSeq === root.seq)?.effectiveStatus, "done");
+  }
+  assert.equal(Object.keys((await ledger.read()).tasks).length, 3);
+});
+
+test("任务看板继续：部分取消只补派缺失成员，僵死波次隔离，顺延失败复用已落盘消息", async t => {
+  const env = await setupEnv(() => "完成");
+  const { service, botGroupStore: store } = env;
+  t.after(async () => { await service.waitForIdle(); await env.cleanup(); });
+  const g = await service.createGroup({ name: "继续补派", workspacePath: env.repoDir,
+    orchestration: { taskIsolationMode: "enforced" }, members: [
+      { botId: "lead-claude", role: "lead", handle: "lead" }, { botId: "qa-gemini", role: "reviewer", handle: "qa" }] });
+  await service.initializeLedger(g.id);
+  const ledger = service.ledger(g.id);
+  const read = async (seq: number) => (await service.getTaskBoard({ groupId: g.id })).tasks.find(card => card.rootSeq === seq)!;
+  for (const mode of ["partial", "stale", "limit"] as const) {
+    const msg = await store.appendMessage(g.id, { senderType: "user", senderName: "管理员", kind: "chat", content: "新需求 " + mode });
+    const record = await ledger.createTask({ groupId: g.id, origin: "human", taskId: `${g.id}:${msg.seq}`, rootSeq: msg.seq },
+      mode === "partial" ? ["lead-claude", "qa-gemini"] : ["lead-claude"], msg.id, "lead-claude");
+    if (mode === "partial") await store.appendMessage(g.id, { senderType: "bot", senderName: "研发", senderBotId: "lead-claude",
+      kind: "chat", content: "已完成分支", meta: { sourceMessageSeqs: [msg.seq] } });
+    await ledger.write(file => {
+      const task = file.tasks[record.identity.taskId]!;
+      if (mode === "stale") {
+        task.updatedAt = new Date(Date.now() - 11 * 60000).toISOString();
+      } else if (mode === "partial") {
+        task.status = "completed";
+        task.intents[0]!.status = "completed";
+        task.intents[1]!.status = "cancelled";
+        Object.values(task.waves)[0]!.synthesisState = "settled";
+      } else {
+        task.status = "needs_attention";
+        task.attentionReason = "max_hops";
+        task.intents[0]!.status = "completed";
+        task.pauseExtensionCount = 2;
+      }
+    });
+    const card = await read(msg.seq);
+    assert.equal(card.canResume, true, mode);
+    const resume = () => service.resumeTaskBoardTask(g.id, card.id, { clientRequestId: "request-" + mode });
+    if (mode === "limit") {
+      await store.setPauseState(g.id, { id: "pause-test", reason: "hop_limit", taskRootSeq: msg.seq, summary: "顺延",
+        canContinue: true, extensionCount: 2, pausedAt: new Date().toISOString() });
+      const original = service.ledger.bind(service);
+      const fail = t.mock.method(service, "ledger", (id: string) => {
+        const l = original(id);
+        l.update = async () => { throw new BotGroupValidationError("登记失败", "botgroup_ledger_unavailable", 503); };
+        return l;
+      });
+      await assert.rejects(resume, { code: "botgroup_ledger_unavailable" });
+      fail.mock.restore();
+      assert.equal((await ledger.getTask(record.identity.taskId))?.pauseExtensionCount, 2);
+      assert.equal((await store.getMessageIndex(g.id)).pauseState?.id, "pause-test");
+    }
+    const result = await resume();
+    assert.equal(result.task.id, card.id);
+    await service.waitForIdle();
+    const final = await ledger.getTask(record.identity.taskId);
+    assert.equal(final?.status, "completed", mode);
+    assert.equal((await read(msg.seq)).effectiveStatus, "done");
+    assert.equal(final?.resumedFromWaveOrdinal, 2);
+    assert.deepEqual(final?.intents.filter(i => i.waveKey.endsWith(":2")).map(i => i.targetBotId),
+      [mode === "partial" ? "qa-gemini" : "lead-claude"]);
+    if (mode === "limit") {
+      assert.equal(final?.pauseExtensionCount, 3);
+      assert.ok(!(await store.getMessageIndex(g.id)).pauseState);
+      const messages = (await service.getTimeline(g.id)).messages.filter(m => m.meta?.continueTaskRootSeq === msg.seq);
+      assert.equal(messages.length, 1);
+      await ledger.update(record.identity.taskId, undefined, task => {
+        task.status = "needs_attention";
+        task.attentionReason = "pingpong_limit";
+      });
+      assert.equal((await read(msg.seq)).resumeBlockReason, "extension_limit_reached");
+      await assert.rejects(service.resumeTaskBoardTask(g.id, card.id), { code: "botgroup_task_not_resumable" });
+    }
+  }
+});

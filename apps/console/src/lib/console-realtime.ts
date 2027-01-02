@@ -80,6 +80,8 @@ export type ConsoleRealtimeMessage =
       type: "botgroup-update"
       timestamp: string
       payload: {
+        boardVersion?: number
+        serverBootId?: string
         groupId?: string
         latestSeq?: number
         updatedAt?: string
@@ -516,6 +518,8 @@ class ConsoleRealtimeClient {
                 type: "botgroup-update",
                 timestamp,
                 payload: {
+                  boardVersion: typeof payload.boardVersion === "number" ? payload.boardVersion : undefined,
+                  serverBootId: typeof payload.serverBootId === "string" ? payload.serverBootId : undefined,
                   groupId: typeof payload.groupId === "string" ? payload.groupId : undefined,
                   latestSeq:
                     typeof payload.latestSeq === "number" && Number.isFinite(payload.latestSeq)

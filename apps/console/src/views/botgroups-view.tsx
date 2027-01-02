@@ -2455,10 +2455,14 @@ export function BotGroupsView({
           if (!alive || selectedGroupIdRef.current !== currentGroupId) return
           try { publishTodo(JSON.parse((event as MessageEvent).data).payload) } catch { /* 忽略损坏事件 */ }
         })
-        es.addEventListener("task_board_changed", () => {
+        es.addEventListener("task_board_changed", (event) => {
           if (!alive || selectedGroupIdRef.current !== currentGroupId) return
           setTaskBoardRefreshSignal((prev) => prev + 1)
-          onTaskBoardBadgeSyncRef.current?.()
+          let version
+          try { version = JSON.parse((event as MessageEvent).data)?.payload } catch { /* 旧版仅提示刷新 */ }
+          window.dispatchEvent(new CustomEvent("rcodex:task-board-changed", {
+            detail: { groupId: currentGroupId, boardVersion: version?.boardVersion, serverBootId: version?.serverBootId },
+          }))
         })
         es.addEventListener("ask_updated", (ev) => {
           if (!alive || selectedGroupIdRef.current !== currentGroupId) return

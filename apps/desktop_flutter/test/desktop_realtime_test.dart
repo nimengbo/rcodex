@@ -35,7 +35,11 @@ void main() {
               'revision': 5,
               'sessions': [
                 {'id': 's1'},
-                {'id': 'private', 'internalOrigin': 'botgroup', 'pendingApprovalCount': 1},
+                {
+                  'id': 'private',
+                  'internalOrigin': 'botgroup',
+                  'pendingApprovalCount': 1,
+                },
               ],
               'events': [
                 {'sessionId': 'private', 'type': 'approval-requested'},
@@ -63,7 +67,13 @@ void main() {
           jsonEncode({
             'type': 'botgroup-update',
             'timestamp': '2026-12-11T07:00:03Z',
-            'payload': {'groupId': 'g1', 'latestSeq': 2, 'reason': 'message'},
+            'payload': {
+              'groupId': 'g1',
+              'latestSeq': 2,
+              'reason': 'task_board_changed',
+              'boardVersion': 12,
+              'serverBootId': 'boot',
+            },
           }),
         );
         ws.add(
@@ -101,6 +111,10 @@ void main() {
         request.response.write(
           'event: message\n'
           'data: ${jsonEncode({'seq': 2, 'id': 'm2', 'groupId': 'g1', 'senderType': 'bot', 'senderName': '战马', 'kind': 'chat', 'content': '实时回复'})}\n\n',
+        );
+        request.response.write(
+          'event: task_board_changed\n'
+          'data: {"payload":{"groupId":"g1","boardVersion":13,"serverBootId":"boot"}}\n\n',
         );
         // 跳号 seq=5 触发 resync
         request.response.write(
@@ -156,13 +170,22 @@ void main() {
     await client.disconnect();
 
     expect(events.whereType<ConsoleReadyEvent>(), hasLength(1));
-    final sessionUpdates = events.whereType<ConsoleSessionsUpdateEvent>().toList();
+    final sessionUpdates = events
+        .whereType<ConsoleSessionsUpdateEvent>()
+        .toList();
     expect(sessionUpdates, hasLength(1));
     expect(sessionUpdates.single.revision, 5);
     expect(sessionUpdates.single.sessionIds, ['s1']);
     expect(sessionUpdates.single.approvalNotices, isEmpty);
     expect(sessionUpdates.single.approvals, isNot(contains('private')));
-    expect(events.whereType<BotGroupUpdateEvent>().single.groupId, 'g1');
+    final update = events.whereType<BotGroupUpdateEvent>().single;
+    expect(update.groupId, 'g1');
+    expect(update.boardVersion.boardVersion, 12);
+    expect(update.affectsBoard, isTrue);
+    final board = events.whereType<BotGroupTaskBoardChangedEvent>().single;
+    expect(board.groupId, 'g1');
+    expect(board.version.serverBootId, 'boot');
+    expect(board.version.boardVersion, 13);
 
     final msgEvents = events.whereType<BotGroupStreamMessageEvent>().toList();
     expect(msgEvents, hasLength(1));
@@ -170,10 +193,7 @@ void main() {
     expect(cache.get('g1')?.latestSeq, 2);
 
     final resyncEvents = events.whereType<BotGroupStreamResyncEvent>().toList();
-    expect(
-      resyncEvents.where((e) => e.reason == 'seq_gap:5'),
-      hasLength(1),
-    );
+    expect(resyncEvents.where((e) => e.reason == 'seq_gap:5'), hasLength(1));
 
     final usageEvents = events.whereType<SessionUsageUpdatedEvent>().toList();
     expect(usageEvents, hasLength(1));

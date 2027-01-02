@@ -107,7 +107,8 @@ final class DesktopShellState extends State<DesktopShell> {
   DesktopExtraView? _extraView;
   DesktopShellPrefs _shellPrefs = const DesktopShellPrefs();
   TaskBoardBadge? _boardBadge;
-  Timer? _boardTimer;
+  Timer? _boardTimer, _badgeDebounce;
+  bool _badgePending = false;
   int _boardEpoch = 0;
   bool _readingBadge = false;
   bool _boardForeground = false;
@@ -167,6 +168,8 @@ final class DesktopShellState extends State<DesktopShell> {
   void dispose() {
     widget.window?.removeListener(_windowChanged);
     _boardTimer?.cancel();
+    _badgeDebounce?.cancel();
+    _badgePending = false;
     _boardEpoch++;
     _sessionApprovals?.dispose();
     _needsInputStore?.dispose();
@@ -189,20 +192,41 @@ final class DesktopShellState extends State<DesktopShell> {
 
   void _syncBoardTimer() {
     _boardTimer?.cancel();
+    _badgeDebounce?.cancel();
+    _badgePending = false;
     _boardEpoch++;
     _readingBadge = false;
     _boardForeground = widget.window?.foreground ?? true;
     if (widget.data == null || !_boardForeground) return;
     _readBadge();
+    _scheduleBadgePoll();
+  }
+
+  void _queueBoardBadge() {
+    if (!_boardForeground || _badgeDebounce?.isActive == true) return;
+    _badgeDebounce = Timer(const Duration(milliseconds: 250), _readBadge);
+  }
+
+  void _scheduleBadgePoll() {
+    _boardTimer?.cancel();
+    if (!_boardForeground || widget.data == null) return;
     _boardTimer = Timer.periodic(
-      const Duration(seconds: 10),
+      Duration(
+        seconds: _activityClient?.status == DesktopRealtimeStatus.connected
+            ? 30
+            : 10,
+      ),
       (_) => _readBadge(),
     );
   }
 
   Future<void> _readBadge() async {
     final data = widget.data;
-    if (data == null || _readingBadge || !_boardForeground) return;
+    if (!mounted || data == null || !_boardForeground) return;
+    if (_readingBadge) {
+      _badgePending = true;
+      return;
+    }
     _readingBadge = true;
     final ticket = _boardEpoch;
     try {
@@ -211,10 +235,14 @@ final class DesktopShellState extends State<DesktopShell> {
       final old = _boardBadge;
       if (old != null &&
           old.attention == badge.attention &&
+          old.running == badge.running &&
+          old.todayDone == badge.todayDone &&
+          old.todayTotal == badge.todayTotal &&
           old.byGroup.length == badge.byGroup.length &&
           badge.byGroup.entries.every(
             (entry) =>
-                old.byGroup[entry.key]?.attention == entry.value.attention,
+                old.byGroup[entry.key]?.attention == entry.value.attention &&
+                old.byGroup[entry.key]?.running == entry.value.running,
           )) {
         return;
       }
@@ -222,7 +250,13 @@ final class DesktopShellState extends State<DesktopShell> {
     } on Exception {
       return;
     } finally {
-      if (ticket == _boardEpoch) _readingBadge = false;
+      if (mounted && ticket == _boardEpoch) {
+        _readingBadge = false;
+        if (_badgePending) {
+          _badgePending = false;
+          unawaited(_readBadge());
+        }
+      }
     }
   }
 
@@ -328,8 +362,14 @@ final class DesktopShellState extends State<DesktopShell> {
     if (_resolvePluginActiveView() != 'sessions') {
       _sessionApprovals!.reconcile();
     }
+    client.statuses.listen((_) {
+      if (mounted && client == _activityClient) _scheduleBadgePoll();
+    });
     client.events.listen((event) {
       if (!mounted || client != _activityClient) return;
+      if (event is BotGroupUpdateEvent && event.affectsBoard) {
+        _queueBoardBadge();
+      }
       final section = switch (event) {
         TaskBotUpdateEvent() => DesktopSection.bots,
         BotGroupUpdateEvent() => DesktopSection.groups,

@@ -96,11 +96,15 @@ export function TaskBoardView({
     loading,
     errorText,
     busyTaskId,
+    resume,
     refresh,
     mutateTask,
     mergeTasks,
     unmerge,
   } = useTaskBoardData({
+    onResumed: task => setDrillTarget(prev =>
+      prev?.kind === "task" && prev.task.id === task.id ? null : prev
+    ),
     active,
     groupId: selectedGroupId || undefined,
     range,
@@ -227,6 +231,7 @@ export function TaskBoardView({
             )
             return (
               <TaskBoardMiniCard
+                resume={resume}
                 key={task.id}
                 task={task}
                 hideGroupBadge={Boolean(selectedGroupId)}
@@ -491,6 +496,7 @@ export function TaskBoardView({
                     const candidate = settle.getCandidateForTask(task)
                     return (
                       <BoardActions
+                        resume={resume}
                         task={task}
                         busy={
                           busyTaskId === task.id ||
@@ -607,6 +613,7 @@ export function TaskBoardView({
       </div>
 
       <TaskBoardDetailPopover
+        resume={resume}
         target={drillTarget}
         allTasks={tasks}
         hideGroupBadge={Boolean(selectedGroupId)}

@@ -2120,7 +2120,26 @@ export interface BoardTaskEdge {
   tone: "done" | "running" | "waiting" | "error" | "pending"
 }
 
+export type BoardTaskResumeStrategy = "retry_synthesis" | "continue_task"
+
+export interface BoardVersion {
+  boardVersion?: number
+  serverBootId?: string
+  generatedAt?: string
+}
+
+export interface TaskResumeResponse extends BoardVersion {
+  task: BotGroupBoardTask
+  strategy: BoardTaskResumeStrategy
+  rootSeq: number
+  messageSeq: number
+  deduped?: boolean
+}
+
 export interface BotGroupBoardTask {
+  canResume?: boolean
+  resumeStrategy?: BoardTaskResumeStrategy
+  resumeBlockReason?: string
   id: string
   groupId: string
   groupName: string
@@ -2180,7 +2199,7 @@ export interface TaskBoardActiveMember {
   taskCount: number
 }
 
-export interface TaskBoardQueryResponse {
+export interface TaskBoardQueryResponse extends BoardVersion {
   ok: boolean
   generatedAt: string
   summary: {
@@ -3315,6 +3334,12 @@ export const gatewayApi = {
   },
   getTaskBoardBadge: (signal?: AbortSignal) =>
     requestJson<TaskBoardBadgeResponse>("/botgroups/task-board/badge", { signal }),
+  resumeTaskBoardTask: (groupId: string, taskId: string, body: {
+    clientRequestId: string; expectedUpdatedAt?: string
+  }) => requestJson<TaskResumeResponse>(
+    `/botgroups/${encodeURIComponent(groupId)}/task-board/tasks/${encodeURIComponent(taskId)}/resume`,
+    { method: "POST", body: JSON.stringify(body), timeoutMs: 30_000 }
+  ),
   mutateTaskBoardTask: (
     groupId: string,
     taskId: string,

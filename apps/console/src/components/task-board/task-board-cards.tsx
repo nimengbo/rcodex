@@ -1,6 +1,7 @@
 import * as React from "react"
 import { CallbackActions } from "@/components/botgroup-callback-dialog"
 import {
+  PlayIcon,
   ActivityIcon,
   ArchiveXIcon,
   ArrowUpRightIcon,
@@ -13,6 +14,7 @@ import {
 import { BotAvatar } from "@/components/bot-avatar"
 import { useI18n } from "@/lib/i18n"
 import "./task-board.css"
+import type { ResumeState } from "./use-task-resume"
 import { Spinner } from "@/components/ui/spinner"
 import { type BotGroupBoardTask } from "@/lib/gateway-api"
 import {
@@ -53,7 +55,9 @@ function ParticipantAvatar({
           sizePx === 22 ? "size-[22px]" : "size-[30px]"
         )}
       />
-      {isActive && <span aria-hidden="true" className="tb-participant-live-dot" />}
+      {isActive && (
+        <span aria-hidden="true" className="tb-participant-live-dot" />
+      )}
     </span>
   )
 }
@@ -65,6 +69,7 @@ export function TaskBoardMiniCard({
   lowPowerFlow = false,
   selected = false,
   busy = false,
+  resume,
   canManualSettle = false,
   onSelect,
   onQuickMarkDone,
@@ -76,6 +81,7 @@ export function TaskBoardMiniCard({
   lowPowerFlow?: boolean
   selected?: boolean
   busy?: boolean
+  resume?: ResumeState
   canManualSettle?: boolean
   onSelect: (anchorEl: HTMLElement, task: BotGroupBoardTask) => void
   onQuickMarkDone?: (task: BotGroupBoardTask) => void
@@ -91,7 +97,10 @@ export function TaskBoardMiniCard({
   const { t } = useI18n()
   const { done, total, duration, running } = boardProgress(task)
   const segments = React.useMemo(() => buildTaskProgressSegments(task), [task])
-  const participants = React.useMemo(() => summarizeTaskParticipants(task), [task])
+  const participants = React.useMemo(
+    () => summarizeTaskParticipants(task),
+    [task]
+  )
   const lastRunningSegIdx = React.useMemo(() => {
     for (let i = segments.length - 1; i >= 0; i -= 1) {
       if (segments[i] === "running") return i
@@ -188,12 +197,13 @@ export function TaskBoardMiniCard({
     <div
       ref={cardRef}
       data-status={track}
+      data-landed={isRunning && resume?.pulse.has(task.id)}
       onKeyDown={handleCardKeyDown}
       className={cn(
         "tb-card group/card relative flex flex-col",
         participants.length > 0 ? "pb-2" : "pb-3",
         selected &&
-          "ring-[1.5px] ring-foreground/22 shadow-sm dark:ring-foreground/28",
+          "shadow-sm ring-[1.5px] ring-foreground/22 dark:ring-foreground/28",
         busy && "pointer-events-none opacity-65"
       )}
     >
@@ -252,20 +262,37 @@ export function TaskBoardMiniCard({
         >
           {task.title}
         </strong>
-
-        {(detail ||
+      </button>
+      <div className="flex w-full min-w-0 flex-col gap-2">
+        {(task.canResume === true ||
+          detail ||
           (isAttention && task.attentionReason !== "unclaimed") ||
           isRunning) && (
           <span
-            className="flex w-full min-w-0 items-center gap-1.5 text-[12px] leading-[1.45]"
+            className="mt-2 flex w-full min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 text-[12px] leading-[1.45]"
             data-tone={track}
           >
-            {isRunning && <ActivityIcon className="size-3.5 shrink-0" />}
-            <span className="truncate">
-              {isAttention && task.attentionReason !== "unclaimed"
-                ? t(getAttentionReasonLabel(task.attentionReason))
-                : detail || t("进行中")}
-            </span>
+            <button
+              type="button"
+              disabled={busy}
+              className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+              onClick={(e) =>
+                onSelect(cardRef.current ?? e.currentTarget, task)
+              }
+            >
+              {isRunning && <ActivityIcon className="size-3.5 shrink-0" />}
+              <span className="truncate">
+                {isAttention && task.attentionReason !== "unclaimed"
+                  ? t(getAttentionReasonLabel(task.attentionReason))
+                  : detail || t("进行中")}
+              </span>
+            </button>
+            <ResumeButton
+              task={task}
+              resume={resume}
+              busy={busy}
+              jump={onJumpToMessage}
+            />
           </span>
         )}
 
@@ -294,7 +321,7 @@ export function TaskBoardMiniCard({
             )}
           </span>
         )}
-      </button>
+      </div>
 
       {task.dispatchedFrom && (
         <div className="mt-2">
@@ -326,7 +353,10 @@ export function TaskBoardMiniCard({
                       key={participant.key}
                       className="inline-flex min-w-0 items-center gap-1.5"
                     >
-                      <ParticipantAvatar participant={participant} sizePx={22} />
+                      <ParticipantAvatar
+                        participant={participant}
+                        sizePx={22}
+                      />
                       <span
                         data-i18n-ignore="true"
                         data-tone={active ? "running" : undefined}
@@ -366,20 +396,19 @@ export function TaskBoardMiniCard({
                 const pError = participant.state === "error"
                 const pDone = participant.state === "done"
                 const showSubName =
-                  participant.name &&
-                  participant.name !== participant.shortRole
+                  participant.name && participant.name !== participant.shortRole
                 return (
                   <div
                     key={participant.key}
                     className={cn("flex gap-2.5", !isLast && "pb-3")}
                   >
                     <div className="flex w-[30px] shrink-0 flex-col items-center">
-                      <ParticipantAvatar participant={participant} sizePx={30} />
+                      <ParticipantAvatar
+                        participant={participant}
+                        sizePx={30}
+                      />
                       {!isLast && (
-                        <span
-                          aria-hidden="true"
-                          className="tb-timeline-line"
-                        />
+                        <span aria-hidden="true" className="tb-timeline-line" />
                       )}
                     </div>
                     <div className="min-w-0 flex-1 pt-0.5">
@@ -463,7 +492,7 @@ export function TaskBoardMiniCard({
       <BoardActions
         {...{
           task,
-          busy,
+          busy: busy || resume?.busy.has(task.id),
           canManualSettle,
           onQuickMarkDone,
           onQuickSettle,
@@ -474,7 +503,48 @@ export function TaskBoardMiniCard({
   )
 }
 
+export function ResumeButton({
+  task,
+  resume,
+  busy,
+  jump,
+  detail = false,
+}: {
+  task: BotGroupBoardTask
+  resume?: ResumeState
+  busy?: boolean
+  jump?: React.ComponentProps<typeof TaskBoardMiniCard>["onJumpToMessage"]
+  detail?: boolean
+}) {
+  if (task.canResume !== true || !resume) return null
+  const pending = resume.busy.has(task.id)
+  return (
+    <button
+      type="button"
+      className={cn("tb-resume", detail && "tb-resume-primary")}
+      disabled={busy || pending}
+      aria-busy={pending}
+      aria-label={`继续任务：${task.title}`}
+      title={
+        task.resumeStrategy === "retry_synthesis" ? "仅重试汇总" : "继续任务"
+      }
+      onClick={(e) => {
+        e.stopPropagation()
+        void resume.run(task, jump, detail)
+      }}
+    >
+      {pending ? (
+        <Spinner className="size-3" />
+      ) : (
+        <PlayIcon className="size-3" />
+      )}
+      {pending ? "继续中…" : "继续"}
+    </button>
+  )
+}
+
 export function BoardActions({
+  resume,
   task,
   busy,
   canManualSettle,
@@ -487,55 +557,66 @@ export function BoardActions({
   const jump = resolveTaskPrimaryJump(task)
   const jumpLabel = t(jump.kind === "latest" ? "跳至最新进度" : "跳至原需求")
   return (
-    <div className="tb-actions flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/card:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
-      {busy ? (
-        <Spinner className="size-3.5 text-muted-foreground" />
-      ) : (
-        <>
-          {canManualSettle && onQuickSettle && (
-            <button
-              type="button"
-              aria-label="核对并结案"
-              title="核对并结案（同步台账）"
-              onClick={(e) => {
-                e.stopPropagation()
-                onQuickSettle(task)
-              }}
-              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <ArchiveXIcon className="size-3.5" />
-            </button>
-          )}
-          {!isDone && !canManualSettle && onQuickMarkDone && (
-            <button
-              type="button"
-              aria-label="仅标记看板完成"
-              title="仅标记看板完成（不影响后台台账与未决审批）"
-              onClick={(e) => {
-                e.stopPropagation()
-                onQuickMarkDone(task)
-              }}
-              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-success-soft hover:text-success-foreground"
-            >
-              <CheckIcon className="size-3.5" />
-            </button>
-          )}
-          {onJumpToMessage && (
-            <button
-              type="button"
-              aria-label={jumpLabel}
-              title={jumpLabel}
-              onClick={(e) => {
-                e.stopPropagation()
-                onJumpToMessage(task.groupId, jump.seq, jump.fallbackSeq)
-              }}
-              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <ArrowUpRightIcon className="size-3.5" />
-            </button>
-          )}
-        </>
-      )}
-    </div>
+    <>
+      <ResumeButton
+        task={task}
+        resume={resume}
+        busy={busy}
+        jump={onJumpToMessage}
+      />
+      <div
+        data-landed={resume?.pulse.has(task.id)}
+        className="tb-actions flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/card:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"
+      >
+        {resume?.busy.has(task.id) ? null : busy ? (
+          <Spinner className="size-3.5 text-muted-foreground" />
+        ) : (
+          <>
+            {canManualSettle && onQuickSettle && (
+              <button
+                type="button"
+                aria-label="核对并结案"
+                title="核对并结案（同步台账）"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onQuickSettle(task)
+                }}
+                className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <ArchiveXIcon className="size-3.5" />
+              </button>
+            )}
+            {!isDone && !canManualSettle && onQuickMarkDone && (
+              <button
+                type="button"
+                aria-label="仅标记看板完成"
+                title="仅标记看板完成（不影响后台台账与未决审批）"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onQuickMarkDone(task)
+                }}
+                className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-success-soft hover:text-success-foreground"
+              >
+                <CheckIcon className="size-3.5" />
+              </button>
+            )}
+            {onJumpToMessage && (
+              <button
+                type="button"
+                aria-label={jumpLabel}
+                title={jumpLabel}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onJumpToMessage(task.groupId, jump.seq, jump.fallbackSeq)
+                }}
+                className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <ArrowUpRightIcon className="size-3.5" />
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </>
   )
 }

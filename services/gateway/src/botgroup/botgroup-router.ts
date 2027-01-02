@@ -424,13 +424,13 @@ function buildDeliveryDecisionFields(input: {
   };
 }
 
-type RecentTasks = ReadonlyArray<{ rootSeq: number; title: string; status: string; ownerName?: string; updatedAt: string }>;
+type RecentTasks = ReadonlyArray<{ attentionReason?: string; rootSeq: number; title: string; status: string; ownerName?: string; updatedAt: string }>;
 
 function routingContext(tasks: RecentTasks = []) {
-  const recentTasks = tasks.slice(0, 3)
+  const recentTasks = tasks.slice(0, 5)
     .filter(t => Number.isSafeInteger(t.rootSeq) && t.rootSeq > 0)
     .map(t => ({ rootSeq: t.rootSeq, title: t.title.slice(0, 64), status: t.status.slice(0, 16),
-      ownerName: t.ownerName?.slice(0, 40), updatedAt: t.updatedAt.slice(0, 32) }));
+      attentionReason: t.attentionReason, ownerName: t.ownerName?.slice(0, 40), updatedAt: t.updatedAt.slice(0, 32) }));
   const validRoots = new Set(recentTasks.map(t => t.rootSeq));
   return { validRoots, recentLine: recentTasks.length ? "近期任务 recentTasks：" + JSON.stringify(recentTasks) : "" };
 }

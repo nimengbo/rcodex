@@ -22,6 +22,35 @@ BoardTask task(
 });
 
 void main() {
+  test('仅接受显式可继续，兼容旧响应与重启版本回零', () {
+    expect(task('old').canResume, isFalse);
+    expect(BoardTask.fromJson({'canResume': 'true'}).canResume, isFalse);
+    final row = BoardTask.fromJson({
+      'canResume': true,
+      'resumeStrategy': 'retry_synthesis',
+      'attentionReason': 'partial_cancelled',
+    });
+    expect(row.canResume, isTrue);
+    expect(row.resumeStrategy, 'retry_synthesis');
+    expect(attentionLabel(row.reason), '部分完成，待核对');
+    final clock = BoardClock();
+    bool accept(String boot, int version) => clock.accept(
+      TaskBoardVersion(serverBootId: boot, boardVersion: version),
+    );
+    expect(
+      clock.accept(TaskBoardVersion(generatedAt: DateTime.utc(2026))),
+      isTrue,
+    );
+    expect(
+      clock.accept(TaskBoardVersion(generatedAt: DateTime.utc(2025))),
+      isFalse,
+    );
+    expect(accept('a', 4), isTrue);
+    expect(accept('a', 3), isFalse);
+    expect(accept('b', 0), isTrue);
+    expect(accept('a', 5), isFalse);
+  });
+
   test('最后执行时间不受手动完成影响，运行中取更新进度，同时间按序号降序', () {
     final rows = [task('a'), task('b', seq: 5), task('c', status: 'running')]
       ..sort(compareBoardTasks);
