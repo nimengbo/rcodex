@@ -3,11 +3,134 @@ import test from "node:test";
 import { AcpOutputProjector } from "./acp/acp-output-projector.js";
 import type { AcpOutputEvent } from "./acp/acp-profile.js";
 import { ANTIGRAVITY_ACP_PROFILE } from "./acp/profiles/antigravity-profile.js";
+import { DEVECO_CODE_ACP_PROFILE } from "./acp/profiles/deveco-code-profile.js";
 
-function harness() {
+function harness(profile = ANTIGRAVITY_ACP_PROFILE) {
   const events: AcpOutputEvent[] = [];
-  return { events, output: new AcpOutputProjector(ANTIGRAVITY_ACP_PROFILE, "turn", (event) => events.push(event)) };
+  const output = new AcpOutputProjector(profile, "turn", (event) => events.push(event));
+  const write = (text: string) => output.update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+  const streamed = () => events.filter(e => e.eventType === "item/agentMessage/delta").map(e => e.chunk).join("");
+  const messages = () => events.flatMap(e => {
+    const item = e.jsonPayload.item as { type: string; text: string } | undefined;
+    return e.eventType === "item/completed" && item?.type === "agentMessage" ? [e.fullText ?? item.text] : [];
+  });
+  return { events, output, write, streamed, messages };
 }
+
+const callbackHead = "The following is a <SYSTEM_MESSAGE> not actually sent by the user.";
+const callback = callbackHead + " It is provided by the system as important information to pay attention to.\n\n"
+  + "<SYSTEM_MESSAGE>\ninternal callback\n</SYSTEM_MESSAGE>";
+
+test("Antigravity 仅移除完整回调，保留前后正文、空白和同块多个回调之间的文字", () => {
+  const { write, streamed, messages, output } = harness();
+  write(`等待回调。user\n${callback}\n  后文${callback}结束`);
+  assert.equal(streamed(), "等待回调。\n  后文结束");
+  output.finish("completed");
+  assert.deepEqual(messages(), [streamed()]);
+});
+
+test("Antigravity 逐字分片时回调头、user 与结束标签从未进入增量", () => {
+  for (const prefix of ["", "user\n", "user \t\r\n"]) {
+    const { write, streamed, messages, output } = harness();
+    write("之前");
+    for (const char of prefix + callback) {
+      write(char);
+      assert.equal(streamed(), "之前");
+    }
+    write("之后");
+    assert.equal(streamed(), "之前之后");
+    output.finish("completed");
+    assert.deepEqual(messages(), ["之前之后"]);
+  }
+});
+
+test("Antigravity 任意位置切分均保留正文和 UTF-16 代理对，长消息全文也不含回调", () => {
+  const text = `😀user\n${callback}继续🚀`;
+  for (let pos = 0; pos <= text.length; pos++) {
+    const { write, streamed, messages, output } = harness();
+    write(text.slice(0, pos));
+    write(text.slice(pos));
+    output.finish("completed");
+    assert.equal(streamed(), "😀继续🚀", `切分位置 ${pos}`);
+    assert.deepEqual(messages(), [streamed()]);
+  }
+  const { write, streamed, messages, output, events } = harness();
+  const before = "正常".repeat(2500);
+  write(before + "user\n" + callback + "结束");
+  output.finish("completed");
+  assert.equal(streamed(), before + "结束");
+  assert.deepEqual(messages(), [before + "结束"]);
+  assert.ok(!JSON.stringify(events).includes("internal callback"));
+});
+
+test("Antigravity 疑似前缀一旦失配即释放，工具分界和轮末补齐不完整前缀", () => {
+  const { write, streamed, messages, output } = harness();
+  write("正文user\nThe follow");
+  assert.equal(streamed(), "正文");
+  write("ed");
+  assert.equal(streamed(), "正文user\nThe followed");
+  write("user");
+  output.update({ sessionUpdate: "tool_call", toolCallId: "read", title: "读取", status: "completed" });
+  assert.deepEqual(messages(), ["正文user\nThe followeduser"]);
+  const tail = "<SYSTEM_MESSAGE>普通引用</SYSTEM_MESSAGE> " + callbackHead.slice(0, -1);
+  write(tail);
+  output.finish("cancelled");
+  assert.deepEqual(messages(), ["正文user\nThe followeduser", tail]);
+  assert.equal(streamed(), messages().join(""));
+});
+
+test("Antigravity 跳过跨片围栏和行内代码，代码结束后继续过滤", () => {
+  for (const code of [
+    "```text\nuser\n" + callback + "\n```\n",
+    "  ~~~~md\n~~~\n" + callback + "\n  ~~~~  \r\n",
+    "示例 `" + callbackHead + "`",
+    "示例 ``包含 ` 和 " + callback + "``",
+  ]) {
+    const { write, streamed, messages, output } = harness();
+    for (const char of code + "user\n" + callback + "正常") write(char);
+    output.finish("completed");
+    assert.equal(streamed(), code + "正常");
+    assert.deepEqual(messages(), [code + "正常"]);
+  }
+});
+
+test("Antigravity 全是回调不产生空消息，未闭合的回调在思考后仍隐藏至轮末", () => {
+  for (const text of [callback, "user\n" + callbackHead + "\n<SYSTEM_MESSAGE>秘密</SYS"]) {
+    const { write, events, output } = harness();
+    write(text);
+    output.finish("completed");
+    assert.deepEqual(events, []);
+  }
+  const { write, streamed, messages, events, output } = harness();
+  write("公开" + callbackHead + "隐藏");
+  output.update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: callback } });
+  write("仍隐藏");
+  output.finish("failed");
+  assert.equal(streamed(), "公开");
+  assert.deepEqual(messages(), ["公开"]);
+  assert.equal(events.find(e => e.eventType === "item/reasoning/textDelta")?.chunk, callback);
+});
+
+test("Antigravity 工具分界处不暴露半截结束标签，结束后恢复正文", () => {
+  const { write, streamed, messages, output } = harness();
+  write("之前" + callbackHead + "\n<SYSTEM_MESSAGE>隐藏</SYST");
+  output.update({ sessionUpdate: "tool_call", toolCallId: "read", title: "读取", status: "completed" });
+  assert.deepEqual(messages(), ["之前"]);
+  write("EM_MESSAGE>之后");
+  output.finish("completed");
+  assert.equal(streamed(), "之前之后");
+  assert.deepEqual(messages(), ["之前", "之后"]);
+});
+
+test("非 Antigravity 的正文不暂存或改写任何回调片段", () => {
+  const { write, streamed, messages, output } = harness(DEVECO_CODE_ACP_PROFILE);
+  write("user\n");
+  assert.equal(streamed(), "user\n");
+  write(callback);
+  output.finish("completed");
+  assert.equal(streamed(), "user\n" + callback);
+  assert.deepEqual(messages(), [streamed()]);
+});
 
 test("正文超过预览仍持续输出，单个 UTF-8 增量有界，终态能取全文", () => {
   const { output, events } = harness();

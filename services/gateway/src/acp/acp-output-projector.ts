@@ -12,6 +12,128 @@ import { projectAcpTool, updateAcpTool, type AcpToolState } from "./acp-tool-pro
 export const MAX_ACP_TURN_BYTES = 32 * 1024 * 1024;
 export const MAX_ACP_TURN_UPDATES = 8192;
 
+const CALLBACK_HEAD = "The following is a <SYSTEM_MESSAGE> not actually sent by the user.";
+const CALLBACK_END = "</SYSTEM_MESSAGE>";
+
+// 返回已匹配的长度。0 表示失配，-1 表示仍可能是跨片的回调头。
+function callbackHeadLength(text: string, start: number): number {
+  let pos = start;
+  if (text[pos] === "u") {
+    if (!text.startsWith("user", pos)) return "user".startsWith(text.slice(pos, pos + 4)) ? -1 : 0;
+    pos += 4;
+    while (pos < text.length && /\s/.test(text[pos]!)) pos++;
+    if (pos === text.length) return -1;
+    if (text[pos - 1] !== "\n") return 0;
+  }
+  if (text.startsWith(CALLBACK_HEAD, pos)) return pos - start + CALLBACK_HEAD.length;
+  return text.length - pos < CALLBACK_HEAD.length && CALLBACK_HEAD.startsWith(text.slice(pos)) ? -1 : 0;
+}
+
+/** 每轮一份。仅暂存尚未判定的尾缀，已确认的回调正文直接丢弃。 */
+class AntigravityMessageFilter {
+  private pending = "";
+  private waitingAfterUser = false;
+  private hidden = false;
+  private marker = "";
+  private run = 0;
+  private indent = 0;
+  private escaped = false;
+  private fence?: { marker: string; width: number };
+  private closing = false;
+  private ticks = 0;
+
+  // 分隔符本身立即透传，跨片只记录长度。行内反引号必须等长，围栏允许更长的结束行。
+  private endRun(): void {
+    if (this.fence) {
+      this.closing = this.indent <= 3 && this.marker === this.fence.marker && this.run >= this.fence.width;
+    } else if (this.ticks) {
+      if (this.marker === "`" && this.run === this.ticks) this.ticks = 0;
+    } else if (this.indent <= 3 && this.run >= 3) {
+      this.fence = { marker: this.marker, width: this.run };
+    } else if (this.marker === "`") {
+      this.ticks = this.run;
+    }
+    this.indent = 4;
+    this.run = 0;
+  }
+
+  push(chunk: string): string {
+    // user 后的空白可跨任意多个分片，避免每次重新扫描整个空白串。
+    if (this.waitingAfterUser && !/\S/.test(chunk)) {
+      this.pending += chunk;
+      return "";
+    }
+    const text = this.pending + chunk;
+    this.pending = "";
+    this.waitingAfterUser = false;
+    let visible = "";
+    let start = 0;
+    for (let i = 0; i < text.length; ) {
+      if (this.hidden) {
+        const end = text.indexOf(CALLBACK_END, i);
+        if (end < 0) {
+          const tail = text.lastIndexOf("<");
+          if (tail >= i && CALLBACK_END.startsWith(text.slice(tail))) this.pending = text.slice(tail);
+          return visible;
+        }
+        this.hidden = false;
+        i = end + CALLBACK_END.length;
+        start = i;
+        continue;
+      }
+
+      const char = text[i]!;
+      // UTF-16 代理对也可能被上游切开，避免增量编码为两个替换字符。
+      if (i === text.length - 1 && /[\uD800-\uDBFF]/.test(char)) {
+        this.pending = char;
+        return visible + text.slice(start, i);
+      }
+      if (this.run && char !== this.marker) this.endRun();
+      if (!this.fence && !this.ticks && (char === "u" || char === "T")) {
+        const length = callbackHeadLength(text, i);
+        if (length !== 0) {
+          visible += text.slice(start, i);
+          if (length < 0) {
+            this.pending = text.slice(i);
+            this.waitingAfterUser = /^user\s*$/.test(this.pending);
+            return visible;
+          }
+          this.hidden = true;
+          i += length;
+          continue;
+        }
+      }
+
+      if ((char === "`" || char === "~") && !this.escaped) {
+        this.marker = char;
+        this.run++;
+      } else if (char === "\n") {
+        if (this.closing) this.fence = undefined;
+        this.closing = false;
+        this.indent = 0;
+      } else {
+        if (char !== " " && char !== "\t" && char !== "\r") this.closing = false;
+        this.indent = char === " " ? this.indent + 1 : 4;
+      }
+      this.escaped = !this.fence && !this.ticks && !this.escaped && char === "\\";
+      i++;
+    }
+    return this.hidden ? visible : visible + text.slice(start);
+  }
+
+  flush(): string {
+    // 工具/思考可切断一条消息，不能提前解除本轮已确认的回调屏蔽。
+    if (this.hidden) return "";
+    const tail = this.pending;
+    this.pending = "";
+    this.waitingAfterUser = false;
+    this.fence = undefined;
+    this.run = this.indent = this.ticks = 0;
+    this.escaped = this.closing = false;
+    return tail;
+  }
+}
+
 /**
  * 通用 ACP 单轮输出投影状态机。
  * 统一负责单轮流量上限（8192 条 / 32 MB）、UTF-8 安全流式分块、思考/正文/工具落盘与扩展元工具拦截。
@@ -21,6 +143,7 @@ export class AcpOutputProjector {
   private bytes = 0;
   private messageIndex = 0;
   private text: string[] = [];
+  private readonly messageFilter?: AntigravityMessageFilter;
   private reasoning: string[] = [];
   private reasoningIndex = 0;
   private readonly tools = new Map<string, AcpToolState>();
@@ -32,6 +155,7 @@ export class AcpOutputProjector {
     private readonly turnId: string,
     private readonly send: (event: AcpOutputEvent) => void,
   ) {
+    if (profile.provider === "antigravity") this.messageFilter = new AntigravityMessageFilter();
     this.toolInterceptor = profile.hooks?.createToolInterceptor?.();
     this.progress = new AcpProgressProjector(profile, turnId, send);
   }
@@ -54,8 +178,7 @@ export class AcpOutputProjector {
     if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text") {
       this.flushReasoning("completed");
       if (!update.content.text) return;
-      this.text.push(update.content.text);
-      this.stream("item/agentMessage/delta", this.messageId, update.content.text);
+      this.appendText(this.messageFilter?.push(update.content.text) ?? update.content.text);
       return;
     }
     if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
@@ -105,7 +228,14 @@ export class AcpOutputProjector {
     }
   }
 
+  private appendText(text: string): void {
+    if (!text) return;
+    this.text.push(text);
+    this.stream("item/agentMessage/delta", this.messageId, text);
+  }
+
   private flushText(): void {
+    if (this.messageFilter) this.appendText(this.messageFilter.flush());
     if (!this.text.length) return;
     const full = this.text.join("");
     const preview = truncateUtf8Text(full, 12_000);
