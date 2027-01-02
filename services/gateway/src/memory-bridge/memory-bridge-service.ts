@@ -1646,7 +1646,8 @@ export class MemoryBridgeService implements MemoryBridge {
     const useIncrementalDedupe = isActive && policy.incrementalDedupe;
     const useCompactRepoMap = isActive && policy.compactRepoMapAndMemory;
     const pureTrivialConfirm =
-      useIncrementalDedupe && isTrivialRecallQuery(query) && opts.hasActiveDecisionContext !== true;
+      useIncrementalDedupe && !opts.isSessionReset && !opts.contextCompacted
+      && isTrivialRecallQuery(query) && opts.hasActiveDecisionContext !== true;
     const scopeKey = buildInjectionScopeKey(ctx, this.userNamespace);
     const contextEpoch = opts.contextEpoch ?? 0;
     const turnSeq = opts.turnSeq ?? 1;

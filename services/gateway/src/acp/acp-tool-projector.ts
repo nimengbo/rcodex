@@ -89,7 +89,7 @@ export function updateAcpTool(
     next.command = command;
     add("command", "命令", command);
   }
-  add("path", "文件", toText(raw.path) ?? toText(raw.file_path));
+  add("path", "文件", toText(raw.path) ?? toText(raw.Path) ?? toText(raw.file_path));
   add("query", "查询", toText(raw.query) ?? toText(raw.pattern));
   add("url", "地址", raw.url);
   add("cwd", "工作目录", raw.cwd);

@@ -1726,6 +1726,9 @@ export class TaskBotStore {
         lastMessageAt: last?.createdAt || undefined,
         updatedAt: this.now().toISOString(),
       };
+      if (next.agySessionUsage && next.agySessionUsage.sessionId !== next.sessionId) {
+        delete next.agySessionUsage;
+      }
       if (next.contextResetBeforeMessageId && nextRaw.messages.length > 200 && !resetBoundaryStillInWindow) {
         delete next.contextResetBeforeMessageId;
       }

@@ -4,6 +4,7 @@ import type {
   AssembleMemoryPromptResult,
   MemoryHit,
 } from "./memory-bridge-types.js";
+import type { InjectionEvaluationDecision } from "./memory-injection-ledger.js";
 import type {
   MemoryPromptItemCategory,
   MemoryPromptRepresentation,
@@ -287,7 +288,7 @@ export type AssembleDedupeEvaluator = (input: {
   hit: MemoryHit;
   category: MemoryPromptItemCategory;
   rendered: RenderedMemoryHitCandidate;
-}) => "inject" | "skip_duplicate" | "downgrade_anchor";
+}) => InjectionEvaluationDecision;
 
 export interface AssembleMemoryPromptInput {
   repoMapIndex?: string;
@@ -422,6 +423,13 @@ export function assembleMemoryPromptContextStructured(
           category: item.category,
           rendered: baseRendered,
         });
+        if (decision === "uri_anchor") {
+          return {
+            ...item,
+            strict,
+            rendered: { line: "- [强制规则] " + item.hit.uri, sentAbstract: "", representation: "pointer" as const },
+          };
+        }
         if (decision === "downgrade_anchor") {
           return {
             ...item,

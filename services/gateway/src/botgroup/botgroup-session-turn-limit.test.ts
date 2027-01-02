@@ -8,6 +8,7 @@ import type { RemoteSession } from "../session.js";
 import type { SessionTimelineEntry } from "../session-history.js";
 import type { TaskBotSessionManager } from "../taskbot-service.js";
 import { TaskBotStore } from "../taskbot-store.js";
+import { agyRotationDetail } from "../agy-session-usage.js";
 import { BotGroupService } from "./botgroup-service.js";
 import { BotGroupStore } from "./botgroup-store.js";
 import {
@@ -85,6 +86,7 @@ function makeAgentMessageEvent(sessionId: string, text: string): SessionTimeline
 }
 
 async function createHarness(options: {
+  resolveAntigravityHomeDir?: (accountId?: string) => string | undefined;
   provider?: "codex" | "claude-code" | "antigravity";
   onContinue: (sessionId: string) => Promise<RemoteSession | undefined>;
   onStart: (input: { prompt: string; seq: number }) => Promise<{
@@ -117,12 +119,14 @@ async function createHarness(options: {
   const nativeSessions = new Map<string, RemoteSession>();
   const eventsBySession = new Map<string, SessionTimelineEntry[]>();
   const startPrompts: string[] = [];
+  const instructions: string[] = [];
   let startSeq = 0;
 
   const sessionsManager: TaskBotSessionManager = {
     async startSession(input) {
       startSeq += 1;
       startPrompts.push(input.prompt);
+      instructions.push(input.hiddenInstructions ?? "");
       const { session, events } = await options.onStart({ prompt: input.prompt, seq: startSeq });
       nativeSessions.set(session.id, session);
       eventsBySession.set(session.id, events);
@@ -143,6 +147,7 @@ async function createHarness(options: {
     store,
     taskBotStore,
     sessions: sessionsManager,
+    resolveAntigravityHomeDir: options.resolveAntigravityHomeDir,
   });
 
   return {
@@ -153,6 +158,7 @@ async function createHarness(options: {
     nativeSessions,
     eventsBySession,
     startPrompts,
+    instructions,
     async cleanup() {
       service.dispose();
       await new Promise((resolve) => setTimeout(resolve, 60));
@@ -179,7 +185,7 @@ function makeRemoteSession(id: string, status: RemoteSession["status"], extra: P
 
 test("resolveMemberSessionMaxTurns 支持差异化默认阈值与环境变量覆盖", () => {
   assert.ok(BOTGROUP_SESSION_REBUILD_REASONS.includes("turn_limit_exceeded"));
-  assert.equal(resolveMemberSessionMaxTurns({ provider: "antigravity", env: {} }), 40);
+  assert.equal(resolveMemberSessionMaxTurns({ provider: "antigravity", env: {} }), 16);
   assert.equal(resolveMemberSessionMaxTurns({ provider: "claude-code", env: {} }), 60);
   assert.equal(resolveMemberSessionMaxTurns({ provider: "codex", env: {} }), 120);
   assert.equal(resolveMemberSessionMaxTurns({ provider: "deepseek-harness", env: {} }), 40);
@@ -542,5 +548,86 @@ test("AGY 四图后下一轮重建，携带现场胶囊并清空计数", async (
     assert.equal(next?.rebuildReason, "max_turns");
     assert.equal(next?.agyImageUsage, undefined);
     assert.match(harness.startPrompts[1], /已交付四图/);
+  } finally { await harness.cleanup(); }
+});
+
+test("AGY 轮换矩阵保护同任务，硬顶、重图和第 18 轮仍在下一触发切换", () => {
+  const base = { turnCount: 15, lastTaskRootSeq: 8, lastContextUsedTokens: 179999, cumulativePlannerSteps: 44 };
+  const rotate = (patch: Partial<typeof base>, seq = 9, env = {}) =>
+    agyRotationDetail({ ...base, ...patch }, seq, 16, env);
+  assert.equal(rotate({}), undefined);
+  assert.match(rotate({ lastContextUsedTokens: 180000 })!, /180000/);
+  assert.match(rotate({ cumulativePlannerSteps: 45 })!, /45 步/);
+  assert.match(rotate({ turnCount: 16 })!, /16 轮/);
+  assert.equal(rotate({ turnCount: 17, cumulativePlannerSteps: 90, lastContextUsedTokens: 299999 }, 8), undefined);
+  assert.match(rotate({ turnCount: 18 }, 8)!, /18 轮/);
+  assert.match(rotate({ lastContextUsedTokens: 300000 }, 8)!, /300000/);
+  assert.match(agyRotationDetail({ ...base, agyImageUsage: { images: 4, turns: 1 } }, 8, 16, {})!, /图片/);
+  assert.match(agyRotationDetail({ turnCount: 1, cumulativePlannerSteps: 45 }, undefined, 16, {})!, /45 步/);
+  assert.match(rotate({}, 8, { RCODEX_AGY_HARD_CONTEXT_TOKENS: "170000" })!, /170000/);
+  assert.match(rotate({}, 9, { RCODEX_AGY_MAX_CONTEXT_TOKENS: "150000" })!, /150000/);
+  assert.match(rotate({}, 9, { RCODEX_AGY_MAX_PLANNER_STEPS: "30" })!, /30/);
+});
+
+test("AGY 绑定优先使用 ACP 水位，按真实推理步累加，跨任务轮换携带胶囊并重置", async () => {
+  let home: string;
+  const harness = await createHarness({
+    provider: "antigravity",
+    resolveAntigravityHomeDir: account => account === "test" ? home : undefined,
+    onStart: async ({ seq }) => {
+      const id = "agy-meter-" + seq;
+      const session = makeRemoteSession(id, "completed", { provider: "antigravity", antigravityAccountId: "test" });
+      const events = [makeAgentMessageEvent(id, "完成第一阶段")];
+      if (seq === 1) {
+        const dir = path.join(home, "brain", session.providerSessionId!, ".system_generated", "logs");
+        await fs.mkdir(dir, { recursive: true });
+        await fs.writeFile(path.join(dir, "transcript.jsonl"), [1, 2].map(step_index => JSON.stringify({
+          step_index, type: "PLANNER_RESPONSE", created_at: new Date().toISOString(),
+          model: "gemini-4-neon-high", input_tokens: 200000, cache_read_tokens: 50000,
+        }) + "\n").join(""));
+        events.unshift(
+          makeErrorEvent("thread/contextUsage/updated", { contextUsage: { usedTokens: 160000 } }),
+          makeErrorEvent("item/completed", { item: { type: "contextCompaction", id: "compact", status: "completed" } }),
+        );
+      }
+      return { session, events };
+    },
+    onContinue: async id => {
+      const events = harness.eventsBySession.get(id)!;
+      events.push(makeCommandEvent("ls"), makeCommandEvent("ls"),
+        makeErrorEvent("thread/contextUsage/updated", { contextUsage: { usedTokens: 300000 } }),
+        makeAgentMessageEvent(id, "完成第二阶段"));
+      return harness.nativeSessions.get(id)!;
+    },
+  });
+  try {
+    home = await fs.realpath(harness.dir);
+    const send = async (content: string) => {
+      await harness.service.sendGroupMessage(harness.group.id, { content, mentions: ["backend"] });
+      await harness.service.waitForIdle();
+      return (await harness.store.getMemberSessions(harness.group.id))["backend-1"]!;
+    };
+    const first = await send("@backend 执行第一阶段");
+    assert.ok(first.lastTaskRootSeq);
+    assert.match(harness.instructions[0]!, /1x WebP.*MediaResolution: "low"/);
+    assert.equal(first.agyContextCompacted, true);
+    assert.equal(first.agyMemoryEpoch, 1);
+    assert.equal(first.lastContextUsedTokens, 160000);
+    assert.equal(first.cumulativePlannerSteps, 2);
+    const second = await send("@backend 执行第二阶段");
+    assert.equal(second.sessionId, first.sessionId);
+    assert.equal(second.cumulativePlannerSteps, 4);
+    assert.equal(second.lastContextUsedTokens, 300000);
+    assert.equal(second.agyContextCompacted, undefined);
+    assert.equal(second.agyMemoryEpoch, 1);
+    const third = await send("@backend 执行第三阶段");
+    assert.equal(third.sessionId, "agy-meter-2");
+    assert.equal(third.turnCount, 1);
+    assert.equal(third.cumulativePlannerSteps, 1);
+    assert.equal(third.lastContextUsedTokens, undefined);
+    assert.equal(third.agyMemoryEpoch, undefined);
+    assert.equal(third.rebuildReason, "max_turns");
+    assert.match(third.rebuildDetail!, /300000/);
+    assert.match(harness.startPrompts[1], /完成第二阶段/);
   } finally { await harness.cleanup(); }
 });

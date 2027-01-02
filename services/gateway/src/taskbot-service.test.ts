@@ -861,6 +861,8 @@ test("TaskBot multi-turn chat: preserves session context across turns and saves 
     assert.equal(sessions.started[0]?.hiddenAt, undefined);
     assert.equal(sessions.started[0]?.prompt, "第一轮你好");
     assert.match(sessions.started[0]?.hiddenInstructions ?? "", /SOUL\.md/);
+    assert.doesNotMatch(sessions.started[0]?.hiddenInstructions ?? "", /MediaResolution/);
+    assert.equal(afterTurn1?.agySessionUsage, undefined);
     assert.doesNotMatch(sessions.started[0]?.prompt ?? "", /SOUL\.md/);
 
     // 第二轮对话直接 continueSession 保持多轮上下文
@@ -2591,4 +2593,82 @@ test("claude-code 启动对话跳过 permissionMode，deepseek-harness 跳过 au
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
   }
+});
+
+test("Antigravity 私聊累积真实水位，下一轮携带历史轮换，支持按智能体关闭", async context => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-agy-chat-"));
+  const store = new TaskBotStore(dir);
+  const sessions = new FakeSessionManager();
+  const service = new TaskBotService({ store, sessions });
+  const key = "RCODEX_AGY_TASKBOT_ROTATION_DISABLED_BOT_IDS";
+  const saved = process.env[key];
+  context.after(async () => {
+    if (saved === undefined) delete process.env[key];
+    else process.env[key] = saved;
+    service.close();
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 25 });
+  });
+  delete process.env[key];
+  const { bot } = await store.createBot({ id: "agy-chat", name: "测试", provider: "antigravity" });
+  const thread = await service.getPrimaryChat(bot.id);
+  const send = async (content: string) => {
+    await service.sendChatMessage(bot.id, { content });
+    for (let n = 0; n < 100; n++) {
+      const next = await store.getChatThread(bot.id, thread.id);
+      if (next?.status === "idle" && next.messages.at(-1)?.role === "assistant") return next;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    throw new Error("等待智能体回复超时");
+  };
+  sessions.onStart = (session, _, { complete }) => {
+    if (sessions.started.length === 1) {
+      sessions.append({ message: {
+        type: "session-output", sessionId: session.id, timestamp: new Date().toISOString(),
+        payload: { sessionId: session.id, stream: "event", chunk: "", eventType: "thread/contextUsage/updated",
+          jsonPayload: { contextUsage: { usedTokens: 180000 } } },
+      } });
+    }
+    if (sessions.started.length === 3) {
+      for (let n = 0; n < 4; n++) {
+        sessions.append({ message: {
+          type: "session-output", sessionId: session.id, timestamp: new Date().toISOString(),
+          payload: { sessionId: session.id, stream: "event", chunk: "", eventType: "item/completed",
+            jsonPayload: { item: { type: "dynamicToolCall", id: "pic-" + n, kind: "read",
+              status: "completed", rawInput: { Path: "fixture-" + n + ".webp" } } } },
+        } });
+      }
+    }
+    complete("已核验阶段一");
+  };
+  const first = await send("核验阶段一");
+  assert.equal(first.agySessionUsage?.lastContextUsedTokens, 180000);
+  assert.match(sessions.started[0]!.hiddenInstructions!, /1x WebP.*MediaResolution: "low".*high/);
+  const second = await send("继续阶段二");
+  assert.notEqual(second.sessionId, first.sessionId);
+  assert.equal(sessions.started[1]?.prompt, "继续阶段二");
+  assert.match(sessions.started[1]!.hiddenInstructions!, /会话交接.*180000[\s\S]*已核验阶段一/);
+  assert.equal(second.agySessionUsage?.turnCount, 1);
+  assert.equal(second.agySessionUsage?.lastContextUsedTokens, undefined);
+  const third = await send("同一会话");
+  assert.equal(third.sessionId, second.sessionId);
+  assert.equal(third.agySessionUsage?.turnCount, 2);
+  assert.equal(third.agySessionUsage?.cumulativePlannerSteps, 2);
+  await store.updateChatThread(bot.id, thread.id, current => ({
+    ...current, agySessionUsage: { ...third.agySessionUsage!, cumulativePlannerSteps: 45 },
+  }));
+  const fourth = await send("下一步");
+  assert.notEqual(fourth.sessionId, third.sessionId);
+  assert.match(sessions.started[2]!.hiddenInstructions!, /45 步/);
+  assert.equal(fourth.agySessionUsage?.agyImageUsage?.images, 4);
+  const rotated = await send("复核读图结果");
+  assert.notEqual(rotated.sessionId, fourth.sessionId);
+  assert.match(sessions.started[3]!.hiddenInstructions!, /图片上下文/);
+  assert.equal(rotated.agySessionUsage?.agyImageUsage, undefined);
+  await store.updateChatThread(bot.id, thread.id, current => ({
+    ...current, agySessionUsage: { ...rotated.agySessionUsage!, turnCount: 16 },
+  }));
+  process.env[key] = "other, agy-chat";
+  const fifth = await send("关闭自动轮换");
+  assert.equal(fifth.sessionId, rotated.sessionId);
+  assert.equal(fifth.agySessionUsage, undefined);
 });

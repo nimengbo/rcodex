@@ -14,6 +14,7 @@ import 'package:rcodex_protocol/models/session_returned_attachment.dart';
 import 'package:rcodex_protocol/models/session_followup_queue.dart';
 import 'package:rcodex_protocol/models/session_plan_snapshot.dart';
 import 'package:rcodex_protocol/models/session_subagent_snapshot.dart';
+import 'package:rcodex_protocol/models/session_token_usage.dart';
 import 'package:rcodex_ui_kit/rcodex_ui_kit.dart';
 
 import '../gateway/desktop_chat_models.dart';
@@ -166,6 +167,10 @@ final class _DesktopConversationState extends State<DesktopConversation> {
   String _memoryMode = 'auto';
 
   double _contextPercent = 0.0;
+  bool get _isAgySession =>
+      widget.section == DesktopSection.sessions &&
+      (_entry.provider ?? _provider) == 'antigravity';
+
   int? _contextUsedTokens;
   int? _contextWindowTokens;
   double? _activeTurnTps;
@@ -428,7 +433,8 @@ final class _DesktopConversationState extends State<DesktopConversation> {
       return;
     }
     if (event is SessionUsageUpdatedEvent && event.sessionId == _entry.id) {
-      final total = event.totalTokens;
+      // AGY usage.updated 是累计消耗，不能当作当前上下文。
+      final total = _isAgySession ? null : event.totalTokens;
       final tps = event.avgTps ?? event.currentTps;
       if (((total != null && total > 0) || (tps != null && tps > 0)) &&
           mounted) {
@@ -737,6 +743,19 @@ final class _DesktopConversationState extends State<DesktopConversation> {
     return hostname.isEmpty ? 'desktop' : 'desktop-$hostname';
   }
 
+  void _applyAgyContext(SessionTokenUsageModel usage) {
+    final used = usage.lastEventTokens;
+    if (used == null || usage.preserveLastEventTokens) return;
+    _contextUsedTokens = used;
+    if (usage.modelContextWindow > 0) {
+      _contextWindowTokens = usage.modelContextWindow;
+    }
+    final window = _contextWindowTokens;
+    _contextPercent = window != null && window > 0
+        ? (used / window).clamp(0.0, 1.0)
+        : 0.0;
+  }
+
   Future<void> _loadEventSnapshot([SessionEventPage? cached]) async {
     if (!mounted || widget.section != DesktopSection.sessions) return;
     final sessionId = _entry.id;
@@ -760,7 +779,9 @@ final class _DesktopConversationState extends State<DesktopConversation> {
       setState(() {
         if (plan != null) _activePlan = plan;
         if (subagents != null) _subagents = subagents;
-        if (usage != null && usage.modelContextWindow > 0) {
+        if (usage != null && _isAgySession) {
+          _applyAgyContext(usage);
+        } else if (usage != null && usage.modelContextWindow > 0) {
           final used = usage.lastTokens > 0
               ? usage.lastTokens
               : usage.totalTokens;
@@ -1098,8 +1119,15 @@ final class _DesktopConversationState extends State<DesktopConversation> {
     var finishedSession = false;
     var nextPlan = _activePlan;
     var nextSubagents = _subagents;
+    SessionTokenUsageModel? nextAgyContext;
 
     for (final event in batch.events) {
+      if (_isAgySession) {
+        final usage = SessionTokenUsageModel.fromEvent(event);
+        if (usage != null && !usage.preserveLastEventTokens) {
+          nextAgyContext = usage;
+        }
+      }
       if (event.type == 'session-finished') {
         _scheduleInputRefresh();
       }
@@ -1217,8 +1245,10 @@ final class _DesktopConversationState extends State<DesktopConversation> {
         approvalsChanged ||
         entryChanged ||
         planChanged ||
+        nextAgyContext != null ||
         subChanged) {
       setState(() {
+        if (nextAgyContext != null) _applyAgyContext(nextAgyContext);
         if (messagesChanged) _messages = messages;
         if (approvalsChanged) _approvals = nextApprovals;
         if (entryChanged) _entry = nextEntry;
@@ -1611,6 +1641,7 @@ final class _DesktopConversationState extends State<DesktopConversation> {
             section: widget.section,
             entry: _entry,
             provider: _provider,
+            suggestNewSession: _isAgySession && (_contextUsedTokens ?? 0) >= 200000,
             modelLabel: _modelLabel,
             memoryMode: _memoryMode,
             onMemoryModeChanged: (next) => unawaited(_persistMemoryMode(next)),

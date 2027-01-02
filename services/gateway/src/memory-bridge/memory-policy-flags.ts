@@ -1,3 +1,4 @@
+import { DEFAULT_DEDUPE_REFRESH_TURNS, DEFAULT_MANDATORY_ANCHOR_TURNS } from "./memory-injection-ledger.js";
 import { randomBytes } from "node:crypto";
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
@@ -17,8 +18,8 @@ export interface MemoryP1PolicyConfig {
   localFirstSearch: boolean;        // P1-C
   targetedDistillContext: boolean;  // P1-D
   remoteSoftTimeoutMs: number;      // 默认 700
-  dedupeRefreshTurns: number;       // 默认 6
-  mandatoryAnchorTurns: number;     // 默认 2
+  dedupeRefreshTurns: number;       // 默认 12
+  mandatoryAnchorTurns: number;     // 默认 6
 }
 
 export interface MemoryP1PolicyFlagsFile {
@@ -34,8 +35,8 @@ export const DEFAULT_MEMORY_P1_POLICY: MemoryP1PolicyConfig = {
   localFirstSearch: true,
   targetedDistillContext: true,
   remoteSoftTimeoutMs: 700,
-  dedupeRefreshTurns: 6,
-  mandatoryAnchorTurns: 2,
+  dedupeRefreshTurns: DEFAULT_DEDUPE_REFRESH_TURNS,
+  mandatoryAnchorTurns: DEFAULT_MANDATORY_ANCHOR_TURNS,
 };
 
 function sanitizeMode(raw: unknown, fallback: MemoryP1PolicyMode): MemoryP1PolicyMode {

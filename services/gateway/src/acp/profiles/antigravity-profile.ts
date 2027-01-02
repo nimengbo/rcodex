@@ -160,6 +160,7 @@ export function createAntigravityProfile(
     resolveCommand: (configured) => configured ?? findAntigravityExecutable()?.executable ?? "agy",
     buildSpawnArgs: (permissionMode) => [
       "acp",
+      ...(process.env.RCODEX_AGY_DISABLE_TELEMETRY === "false" ? [] : ["--disable-telemetry"]),
       ...(permissionMode === "full" ? ["--dangerously-skip-permissions"] : []),
     ],
     clientCapabilities: {

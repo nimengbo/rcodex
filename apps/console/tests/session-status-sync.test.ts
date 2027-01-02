@@ -10,8 +10,9 @@ import {
   isFailedSessionStatus,
   isInterruptedSessionStatus,
   normalizeConsoleTaskFourState,
+  shouldSuggestAgyNewSession,
 } from "../src/lib/session-status-sync.ts"
-import type { RawSessionEventEntry } from "../src/lib/sessions-api.ts"
+import { buildSessionTimeline, type RawSessionEventEntry } from "../src/lib/sessions-api.ts"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const SESSIONS_VIEW_PATH = path.resolve(__dirname, "../src/views/sessions-view.tsx")
@@ -184,4 +185,26 @@ test("PATROL-56：严格区分 running/interrupted/failed/completed 四态，不
     },
   ])
   assert.equal(failedRes.sessionPatch?.status, "failed")
+})
+
+test("单聊 200K 提示仅针对 Antigravity 当前上下文", () => {
+  assert.equal(shouldSuggestAgyNewSession("antigravity", 199_999), false)
+  assert.equal(shouldSuggestAgyNewSession("antigravity", 200_000), true)
+  assert.equal(shouldSuggestAgyNewSession("codex", 300_000), false)
+})
+
+test("旧版 ACP 整轮累计值不能把单聊水位推过 200K", () => {
+  const total = { totalTokens: 520_000, inputTokens: 510_000, outputTokens: 10_000 }
+  const event = (eventType: string, data: Record<string, unknown>) => ({
+    message: {
+      type: "session-output", timestamp: "2027-01-02T01:00:00.000Z",
+      payload: { eventType, jsonPayload: { sourceProvider: "antigravity", ...data } },
+    },
+  })
+  const { metrics } = buildSessionTimeline([
+    event("thread/contextUsage/updated", { contextUsage: { usedTokens: 123_456 } }),
+    event("thread/tokenUsage/updated", { tokenUsage: { last: total, turnUsage: total, total } }),
+  ])
+  assert.equal(metrics.contextUsedTokens, 123_456)
+  assert.equal(shouldSuggestAgyNewSession("antigravity", metrics.contextUsedTokens), false)
 })

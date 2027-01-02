@@ -1,3 +1,4 @@
+import { AGY_IMAGE_GUIDANCE } from "../agy-session-usage.js";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { SessionAttachment } from "../session.js";
@@ -742,6 +743,7 @@ export function buildGroupChatStaticInstructions(input: {
 
   return [
     persona,
+    input.bot.provider === "antigravity" ? AGY_IMAGE_GUIDANCE : "",
     `## 所在协作群：${input.group.name}`,
     input.group.description ? `群简介：${input.group.description}` : "",
     isCodeRepoGroup

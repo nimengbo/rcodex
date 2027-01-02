@@ -20,6 +20,11 @@ import {
   prependQuoteContextToPrompt,
   type MessageQuoteRef,
 } from "../message-quote.js";
+import { AntigravityTranscriptTailer } from "../antigravity-transcript-tailer.js";
+import {
+  advanceAgySessionUsage, agyRotationDetail, AgyTurnMeter, collectAgyTurnUsage,
+  type AgySessionUsage, type AgyTurnUsage,
+} from "../agy-session-usage.js";
 import type { AntigravityRuntimeClient } from "../antigravity-runtime-client.js";
 import { BotGroupActiveInputBridge } from "./botgroup-active-input-bridge.js";
 import { BotGroupTodoService } from "./botgroup-todo-service.js";
@@ -175,7 +180,7 @@ import {
 } from "./botgroup-scheduling-coalesce.js";
 import { detectStandaloneUpstreamErrorText } from "../session/session-upstream-error.js";
 import {
-  countAgyImages, shouldRotateAgy, detectSessionTurnLimitExceeded,
+  detectSessionTurnLimitExceeded,
   evaluateSessionTurnLimitRecovery,
   extractRawFailureDetail,
   formatBotGroupUserFacingFailure,
@@ -432,6 +437,7 @@ export interface BotGroupServiceOptions {
   interruptSessionTimeoutMs?: number;
   /** 可选 Antigravity 运行时客户端（仅用于灰度开关命中的 AG-04 原生运行中追加，默认关闭）。 */
   antigravityClient?: AntigravityRuntimeClient;
+  resolveAntigravityHomeDir?: (accountId?: string) => string | undefined;
   /** 可选环境变量覆盖（仅供运行中追加灰度开关与测试注入）。 */
   activeInputEnv?: NodeJS.ProcessEnv;
   memoryBridge?: MemoryBridge;
@@ -580,6 +586,7 @@ interface ActiveSessionBinding {
   capturedAgentMessages?: SessionTimelineEntry[];
   /** 本轮实时捕获到的 tokenUsage 事件（有界最多保留 32 条），防止超长会话丢失单轮用量。 */
   capturedTokenUsageEvents?: SessionTimelineEntry[];
+  agyMeter?: AgyTurnMeter;
   /** 工具调用间隙暂存的非 final_answer 阶段性正文，待后续工具执行启动时再上屏为 bot_progress。 */
   pendingProgressText?: string;
   pendingProgressItemId?: string;
@@ -705,6 +712,8 @@ export class BotGroupService {
   private readonly taskBotStore: TaskBotStore;
   private readonly worklog?: Pick<TaskBotWorklogService, "record">;
   private readonly sessions: TaskBotSessionManager;
+  private readonly resolveAntigravityHomeDir?: BotGroupServiceOptions["resolveAntigravityHomeDir"];
+  private readonly agyTailer = new AntigravityTranscriptTailer();
   private readonly flushSessions?: () => Promise<void>;
   private readonly providers?: TaskBotCuratorProviderAccess;
   private readonly fetchImpl?: typeof fetch;
@@ -1166,6 +1175,7 @@ export class BotGroupService {
     this.taskBotStore = options.taskBotStore;
     this.worklog = options.worklog;
     this.sessions = options.sessions;
+    this.resolveAntigravityHomeDir = options.resolveAntigravityHomeDir;
     this.flushSessions = options.flushSessions;
     this.providers = options.providers;
     this.fetchImpl = options.fetchImpl;
@@ -2175,6 +2185,7 @@ export class BotGroupService {
       }
     }
 
+    if (message.type === "session-output") binding.agyMeter?.observeOutput(message.payload);
     if (
       message.type === "session-output"
       && (message.payload.eventType === "item/started"
@@ -5713,12 +5724,23 @@ export class BotGroupService {
       const memberProviderType = resolved.bot.providerConfigId
         ? this.providers?.get?.(resolved.bot.providerConfigId)?.type
         : undefined;
-      const rotateForImages = shouldRotateAgy(resolved.bot.provider, prevBinding?.agyImageUsage);
+      const taskScope = scope && delivery ? {
+        taskId: scope.taskId,
+        rootSeq: taskForContext?.identity.rootSeq ?? Number(scope.taskId.slice(scope.taskId.lastIndexOf(":") + 1)),
+        waveKey: delivery.w.waveKey,
+        intentId: delivery.intentId,
+      } : undefined;
       const memberSessionMaxTurns = resolveMemberSessionMaxTurns({
         provider: resolved.bot.provider,
         providerType: memberProviderType,
         model: resolved.bot.model,
       });
+      const rotationDetail = !prevBinding ? undefined
+        : resolved.bot.provider === "antigravity"
+          ? agyRotationDetail(prevBinding, taskScope?.rootSeq, memberSessionMaxTurns)
+          : prevBinding.turnCount >= memberSessionMaxTurns
+            ? `已达连续 ${memberSessionMaxTurns} 轮上限，开启轻量新会话`
+            : undefined;
       const canContinue = Boolean(
         !ephemeralTurn
         && prevBinding
@@ -5728,8 +5750,7 @@ export class BotGroupService {
         && prevBinding.provider === resolved.bot.provider
         && (prevBinding.providerConfigId ?? undefined) === (resolved.bot.providerConfigId ?? undefined)
         && (prevBinding.workspacePath ?? undefined) === effectiveWorkspace
-        && !rotateForImages
-        && prevBinding.turnCount < memberSessionMaxTurns
+        && !rotationDetail
         && existingNative
         && existingNative.provider === resolved.bot.provider
         && (existingNative.providerConfigId ?? undefined) === (resolved.bot.providerConfigId ?? undefined)
@@ -5774,12 +5795,9 @@ export class BotGroupService {
         } else if (prevBinding.bootstrapHash !== bootstrapHash) {
           plannedRebuildReason = "bootstrap_changed";
           plannedRebuildDetail = "人设、群配置或模型参数变更";
-        } else if (rotateForImages) {
+        } else if (rotationDetail) {
           plannedRebuildReason = "max_turns";
-          plannedRebuildDetail = "图片上下文已达上限，开启轻量新会话";
-        } else if (prevBinding.turnCount >= memberSessionMaxTurns) {
-          plannedRebuildReason = "max_turns";
-          plannedRebuildDetail = `已达连续 ${memberSessionMaxTurns} 轮上限，开启轻量新会话`;
+          plannedRebuildDetail = rotationDetail;
         } else if (!existingNative) {
           plannedRebuildReason = "session_missing";
           plannedRebuildDetail = "底层原生会话已不在运行或已清理";
@@ -5822,10 +5840,11 @@ export class BotGroupService {
       const assembleMemory = async (includeRepoMapForce?: boolean) => {
         if (!this.memoryBridge) return undefined;
         const isRebuildOrReset = includeRepoMapForce === true || !canContinue || !prevBinding?.sessionId;
+        const compacted = canContinue && prevBinding?.agyContextCompacted === true;
         const assembleOpts: MemoryPromptAssembleOptions = {
           hardMaxChars: 4_800,
           includeRepoMap: true,
-          ...(includeRepoMapForce !== true && canContinue && prevBinding?.lastInjectedRepoMapCommit
+          ...(!isRebuildOrReset && !compacted && prevBinding?.lastInjectedRepoMapCommit
             ? { skipRepoMapIfCommit: prevBinding.lastInjectedRepoMapCommit }
             : {}),
           includeToolHint: supportsMemoryMcp,
@@ -5833,10 +5852,10 @@ export class BotGroupService {
           excludeStale: true,
           ...(!supportsMemoryMcp ? { snippetMaxChars: 360 } : {}),
           ...(prevBinding?.sessionId && !isRebuildOrReset ? { sessionId: prevBinding.sessionId } : {}),
-          contextEpoch: 0,
+          contextEpoch: isRebuildOrReset ? 0 : prevBinding?.agyMemoryEpoch ?? 0,
           turnSeq: isRebuildOrReset ? 1 : (prevBinding?.turnCount ?? 0) + 1,
           isSessionReset: isRebuildOrReset,
-          contextCompacted: Boolean(includeRepoMapForce ? fallbackHandoverCapsule : plannedHandoverCapsule),
+          contextCompacted: compacted || Boolean(includeRepoMapForce ? fallbackHandoverCapsule : plannedHandoverCapsule),
           ...(hasActiveDecisionContext ? { hasActiveDecisionContext: true } : {}),
         };
         if (this.memoryBridge.assemblePromptContextWithTrace) {
@@ -6135,16 +6154,7 @@ export class BotGroupService {
           isCancelled: isTurnCancelled,
           abortSignal,
           sourceMessageSeqs,
-          ...(scope && delivery
-            ? {
-                taskScope: {
-                  taskId: scope.taskId,
-                  rootSeq: Number(scope.taskId.slice(scope.taskId.lastIndexOf(":") + 1)),
-                  waveKey: delivery.w.waveKey,
-                  intentId: delivery.intentId,
-                },
-              }
-            : {}),
+          taskScope,
           turnCountHint: canContinue && prevBinding ? prevBinding.turnCount + 1 : 1,
           ...(plannedRebuildReason ? { rebuildReason: plannedRebuildReason } : {}),
           ...(plannedRebuildDetail ? { rebuildDetail: plannedRebuildDetail } : {}),
@@ -6176,7 +6186,7 @@ export class BotGroupService {
                     contextGeneration: `${primaryGeneration}:${acceptedSessionId}:${reusedSession ? "continue" : "start"}:${attempt}`,
                     ctx: memoryScopeCtx,
                     sessionId: acceptedSessionId,
-                    contextEpoch: 0,
+                    contextEpoch: reusedSession ? prevBinding?.agyMemoryEpoch ?? 0 : 0,
                     turnSeq: usedFallbackPrompt || !reusedSession ? 1 : (prevBinding?.turnCount ?? 0) + 1,
                     entries: chosen.trace.recalledEntries.map((entry) => ({
                       ...(entry.id ? { id: entry.id } : {}),
@@ -6275,7 +6285,14 @@ export class BotGroupService {
             : prevBinding?.lastInjectedRepoMapCommit)
         : (acceptedRecalled?.trace?.repoMapIncluded ? acceptedRecalled.trace.repoMapCommit : undefined);
 
-      let imageUsage = prevBinding?.agyImageUsage;
+      // 自我续跑可能只在最后一次落盘，每次已执行的模型回合都要单独累计。
+      let agyUsage: AgySessionUsage | undefined;
+      const recordAgyTurn = (result: typeof turn, priorId?: string) => {
+        if (!result.agyTurnUsage) return;
+        const previous = result.reusedSession && result.sessionId === priorId ? agyUsage ?? prevBinding : undefined;
+        agyUsage = advanceAgySessionUsage(previous, result.agyTurnUsage, taskScope?.rootSeq);
+      };
+      recordAgyTurn(turn, prevBinding?.sessionId);
       const persistTurnSession = async (
         targetTurn: typeof turn,
         turnCount: number,
@@ -6321,11 +6338,6 @@ export class BotGroupService {
 
         // 仅将 lastSeenSeq 推进到本轮开始前已读到的序号，防止并发期间其他队友刚发的消息在下一轮被跳过。
         if (scope && (isTurnCancelled() || targetTurn.cancelled)) return;
-        if (!targetTurn.reusedSession || expectedSession !== targetTurn.sessionId) imageUsage = undefined;
-        if (resolved.bot.provider === "antigravity") {
-          const images = targetTurn.imageCount ?? 0;
-          if (images) imageUsage = { images: (imageUsage?.images ?? 0) + images, turns: (imageUsage?.turns ?? 0) + 1 };
-        }
         const bindingVersion=this.nowIso();
         await this.store.saveMemberSession(group.id, {
           botId: resolved.bot.id,
@@ -6340,7 +6352,7 @@ export class BotGroupService {
           ...(retainedSteeredSeqs.length > 0 ? { steeredSeqs: retainedSteeredSeqs } : {}),
           ...(nextRepoMapCommit ? { lastInjectedRepoMapCommit: nextRepoMapCommit } : {}),
           turnCount,
-          ...(imageUsage ? { agyImageUsage: imageUsage } : {}),
+          ...(targetTurn.agyTurnUsage ? agyUsage : undefined),
           ...(bindingRebuildReason ? { rebuildReason: bindingRebuildReason } : {}),
           ...(bindingRebuildDetail ? { rebuildDetail: bindingRebuildDetail } : {}),
           ...(nextHandoverCapsule ? { handoverCapsule: nextHandoverCapsule } : {}),
@@ -6658,20 +6670,12 @@ export class BotGroupService {
               isCancelled: isTurnCancelled,
               abortSignal,
               sourceMessageSeqs,
-              ...(scope && delivery
-                ? {
-                    taskScope: {
-                      taskId: scope.taskId,
-                      rootSeq: Number(scope.taskId.slice(scope.taskId.lastIndexOf(":") + 1)),
-                      waveKey: delivery.w.waveKey,
-                      intentId: delivery.intentId,
-                    },
-                  }
-                : {}),
+              taskScope,
               turnCountHint: turnCountCurrent + 1,
               ...(turn.sessionId ? { reuseSessionId: turn.sessionId } : {}),
             });
             if (selfContinueTurn.cancelled || isTurnCancelled()) return;
+            recordAgyTurn(selfContinueTurn, turn.sessionId);
             selfContinueCount += 1;
             const nextOutcome = await resolveTurnOutcome(selfContinueTurn);
             if (selfContinueTurn.resourceScopeDenied) {
@@ -8429,7 +8433,7 @@ export class BotGroupService {
     terminalStatus?: string;
     failureReason?: string;
     turnLimitRecovered?: boolean;
-    imageCount?: number;
+    agyTurnUsage?: AgyTurnUsage;
     toolCallCount?: number;
     plan?: PlanSnapshot;
   }> {
@@ -8870,7 +8874,10 @@ export class BotGroupService {
           priorTailEntry = priorEvents.at(-1);
           priorEventCount = priorEvents.length;
           // 先绑定事件路由，确保 continueSession 刚启动的流式事件也能实时同步进群面板。
-          this.activeBindingsBySessionId.set(input.reuseSessionId, { ...baseBinding });
+          this.activeBindingsBySessionId.set(input.reuseSessionId, {
+            ...baseBinding,
+            ...(resolved.bot.provider === "antigravity" ? { agyMeter: new AgyTurnMeter() } : {}),
+          });
           try {
             session = await this.sessions.continueSession({
               sessionId: input.reuseSessionId,
@@ -9042,6 +9049,8 @@ export class BotGroupService {
         const existingActiveBinding = this.activeBindingsBySessionId.get(session.id);
         this.activeBindingsBySessionId.set(session.id, {
           ...baseBinding,
+          ...(resolved.bot.provider === "antigravity"
+            ? { agyMeter: existingActiveBinding?.agyMeter ?? new AgyTurnMeter() } : {}),
           ...(existingActiveBinding?.steeredSeqs ? { steeredSeqs: existingActiveBinding.steeredSeqs } : {}),
           ...(existingActiveBinding?.sourceMessageSeqs
             ? { sourceMessageSeqs: [...new Set([
@@ -9353,6 +9362,16 @@ export class BotGroupService {
           ...(effectiveCapsuleChars !== undefined ? { handoverCapsuleChars: effectiveCapsuleChars } : {}),
           updatedAt: finishIso,
         }).catch(() => undefined);
+        let agyTurnUsage: AgyTurnUsage | undefined;
+        if (resolved.bot.provider === "antigravity" && stage === "chat") {
+          agyTurnUsage = await collectAgyTurnUsage({
+            meter: bindingSnapshot?.agyMeter ?? new AgyTurnMeter(),
+            events: turnEvents, task: input.imageTask ?? "", reply: text,
+            tailer: this.agyTailer, home: this.resolveAntigravityHomeDir?.(terminal.antigravityAccountId),
+            providerSessionId: terminal.providerSessionId, startedAt: turnStartedAtMs, finishedAt: Date.parse(finishIso),
+            toolCallCount: bindingSnapshot?.toolCallCount, firstRequestInputTokens: turnMetrics?.firstRequestInputTokens,
+          });
+        }
         return {
           sessionId: session.id,
           text,
@@ -9370,7 +9389,7 @@ export class BotGroupService {
           terminalStatus,
           ...(failureReason ? { failureReason } : {}),
           ...(turnLimitRecovered && terminalStatus === "completed" ? { turnLimitRecovered: true } : {}),
-          ...(resolved.bot.provider === "antigravity" ? { imageCount: countAgyImages(turnEvents, input.imageTask ?? "", text) } : {}),
+          ...(agyTurnUsage ? { agyTurnUsage } : {}),
           toolCallCount: bindingSnapshot?.toolCallCount ?? 0,
           ...(finalizedPlan ? { plan: finalizedPlan } : {}),
         };

@@ -1471,9 +1471,16 @@ export function buildSessionTimeline(
       if (typeof tu.modelContextWindow === "number" && tu.modelContextWindow > 0) {
         metrics.contextWindow = tu.modelContextWindow
       }
+      // 旧版 ACP 会把整轮累计复制到 last，不能覆盖当前上下文快照。
+      const turn = tu.turnUsage as Record<string, unknown> | undefined
+      const legacyAgyTotal = jp.sourceProvider === "antigravity" && turn &&
+        last.totalTokens === turn.totalTokens && last.inputTokens === turn.inputTokens &&
+        (Number(last.outputTokens) > 0 || Number(last.cachedInputTokens) > 0 ||
+          Number(last.reasoningOutputTokens) > 0 ||
+          (metrics.contextWindow > 0 && Number(last.totalTokens) > metrics.contextWindow))
       if (typeof tu.contextUsedTokens === "number" && tu.contextUsedTokens > 0) {
         metrics.contextUsedTokens = tu.contextUsedTokens
-      } else if (typeof last.totalTokens === "number" && last.totalTokens > 0) {
+      } else if (!legacyAgyTotal && typeof last.totalTokens === "number" && last.totalTokens > 0) {
         metrics.contextUsedTokens = last.totalTokens
       }
       const speed = (tu.turnSpeed || null) as Record<string, unknown> | null

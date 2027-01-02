@@ -11,6 +11,10 @@ export const SESSION_METADATA_REFRESH_EVENT_TYPES = new Set([
   "session-status",
 ])
 
+export function shouldSuggestAgyNewSession(provider: string, contextTokens: number): boolean {
+  return provider === "antigravity" && contextTokens >= 200_000
+}
+
 export function isActiveConsoleSessionStatus(status?: string): boolean {
   return status === "running" || status === "starting" || status === "waiting-approval"
 }

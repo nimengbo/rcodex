@@ -7,6 +7,7 @@ final class _SessionHeader extends StatelessWidget {
     required this.hasChanges,
     required this.entry,
     this.provider,
+    required this.suggestNewSession,
     required this.modelLabel,
     required this.memoryMode,
     required this.onMemoryModeChanged,
@@ -18,6 +19,7 @@ final class _SessionHeader extends StatelessWidget {
   final bool hasChanges;
   final DesktopEntry entry;
   final String? provider;
+  final bool suggestNewSession;
   final String modelLabel;
   final String memoryMode;
   final ValueChanged<String> onMemoryModeChanged;
@@ -41,6 +43,13 @@ final class _SessionHeader extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
+              if (suggestNewSession) ...[
+                const SizedBox(width: 6),
+                const Tooltip(
+                  message: '上下文已达 200K，建议新建会话以减少重复上传。当前会话仍可继续。',
+                  child: DesktopBadge('200K+', tone: DesktopTone.warning),
+                ),
+              ],
               if (entry.running && entry.pendingApprovals == 0) ...[
                 const SizedBox(width: 8),
                 Container(

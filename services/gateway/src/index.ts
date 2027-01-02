@@ -937,6 +937,7 @@ const botGroupService = new BotGroupService({
   taskBotStore,
   worklog: taskBotService.worklog,
   sessions: sessionManager,
+  resolveAntigravityHomeDir: artifactHomeResolver(config),
   antigravityClient: runtimes.antigravityClient,
   memoryBridge,
   accountFailover: accountFailoverBridge,

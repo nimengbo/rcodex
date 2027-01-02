@@ -22,7 +22,7 @@ import {
   MemoryInjectionLedgerStore,
   buildInjectionScopeKey,
 } from "./memory-bridge/memory-injection-ledger.js";
-import { MemoryPolicyFlagsStore } from "./memory-bridge/memory-policy-flags.js";
+import { DEFAULT_MEMORY_P1_POLICY, MemoryPolicyFlagsStore } from "./memory-bridge/memory-policy-flags.js";
 import type { MemoryEntryIndexRecord } from "./memory-bridge/memory-governance-types.js";
 import { compactTaskBotMemorySummary } from "./taskbot-prompt.js";
 import type { StoredProviderConfig } from "./provider-config.js";
@@ -258,7 +258,7 @@ test("P1-A T05: 同会话增量去重、刷新窗口(6/2轮)、pointer->mandator
     });
     assert.equal(upgradeDecision, "inject", "从 pointer_only 跃迁为强制规则必须全量恢复");
 
-    // 容量有界 LRU：超过 500 会话槽与单会话 64 条上限
+    // 容量有界 LRU：超过 500 会话槽与单会话 32 条上限
     for (let s = 0; s < 520; s += 1) {
       ledger.recordConfirmedDelivery({
         requestId: `req-${s}`,
@@ -303,7 +303,7 @@ test("P1-A T05: 同会话增量去重、刷新窗口(6/2轮)、pointer->mandator
       });
     }
     const snap = ledger.getSessionSnapshot(sk, "sess-entry-cap", 0);
-    assert.equal(Object.keys(snap ?? {}).length, 64);
+    assert.equal(Object.keys(snap ?? {}).length, 32);
 
     bridge.dispose();
   } finally {
@@ -1001,5 +1001,30 @@ test("P1-B & P1-Rollback: L0 RepoMap 按需省略/精简、MEMORY.md 整行<=350
     bridge.dispose();
   } finally {
     await fs.rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("增量记忆默认窗按轮次和时间先到为准，压缩、重置和内容更新立即恢复正文", () => {
+  const ledger = new MemoryInjectionLedgerStore();
+  const base = { scopeKey: "scope", sessionId: "session", contextEpoch: 0, turnSeq: 1, nowMs: 0 };
+  const rule = { uri: "rule", version: 1, representation: "full_abstract", sentAbstract: "规则正文",
+    category: "mandatory_rule", mandatory: true } as const;
+  const normal = { ...rule, uri: "normal", category: "relevant_conclusion", mandatory: false } as const;
+  const decide = (entry: typeof rule | typeof normal, delta: number, minutes: number) =>
+    ledger.evaluateEntry({ ...base, ...entry, ...DEFAULT_MEMORY_P1_POLICY, turnSeq: 1 + delta, nowMs: minutes * 60000 });
+  ledger.recordConfirmedDelivery({ ...base, accepted: true, entries: [rule, normal] });
+  assert.equal(decide(normal, 11, 119), "skip_duplicate");
+  assert.equal(decide(normal, 12, 0), "inject");
+  assert.equal(decide(normal, 1, 120), "inject");
+  assert.equal(decide(rule, 6, 60), "downgrade_anchor");
+  ledger.recordConfirmedDelivery({ ...base, turnSeq: 7, accepted: true,
+    entries: [{ ...rule, representation: "pointer", sentAbstract: "" }] });
+  assert.equal(decide(rule, 7, 1), "uri_anchor");
+  assert.equal(decide(rule, 6, 61), "uri_anchor");
+  for (const item of [rule, normal]) {
+    for (const change of [{ version: 2 }, { sentAbstract: "新正文" }, { isSessionReset: true },
+      { contextCompacted: true }, { contextEpoch: 1 }, { sessionId: "other" }]) {
+      assert.equal(ledger.evaluateEntry({ ...base, ...item, turnSeq: 8, ...change }), "inject");
+    }
   }
 });

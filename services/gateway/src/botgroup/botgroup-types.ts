@@ -1,3 +1,4 @@
+import type { AgySessionUsage } from "../agy-session-usage.js";
 import type { InputRequest } from "../input-request.js";
 import type { MessageDeliverableRef } from "../office/office-types.js";
 import type { TaskBotAvatarConfig, TaskBotLiveStep, TaskBotSkillBinding } from "../taskbot-types.js";
@@ -648,7 +649,7 @@ export interface BotGroupHandoverCapsule {
 /**
  * 持久化记录群内每位成员绑定的原生会话，用于多轮协作时通过 continueSession 复用 Prompt Cache 与代码上下文。
  */
-export interface BotGroupMemberSessionBinding {
+export interface BotGroupMemberSessionBinding extends AgySessionUsage {
   botId: string;
   sessionId: string;
   provider: SessionProvider;
@@ -667,7 +668,6 @@ export interface BotGroupMemberSessionBinding {
   lastInjectedRepoMapCommit?: string;
   /** 已在该底层会话上连续执行的回合数，用于防超长会话上下文膨胀。 */
   turnCount: number;
-  agyImageUsage?: import("./botgroup-session-turn-limit.js").AgyImageUsage;
   rebuildReason?: BotGroupSessionRebuildReason;
   rebuildDetail?: string;
   handoverCapsule?: BotGroupHandoverCapsule;

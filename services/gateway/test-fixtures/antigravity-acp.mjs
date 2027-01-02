@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 import path from "node:path";
 
 const [arg, ...flags] = process.argv.slice(2);
-const mode = flags.find((value) => value !== "--dangerously-skip-permissions") ?? "resume";
+const mode = flags.find((value) => value !== "--dangerously-skip-permissions" && value !== "--disable-telemetry") ?? "resume";
 assert.equal(arg, "acp");
 const cwd = process.cwd();
 const trace = path.join(cwd, "acp-trace.jsonl");

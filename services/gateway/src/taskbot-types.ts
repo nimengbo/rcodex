@@ -1,3 +1,4 @@
+import type { AgySessionUsage } from "./agy-session-usage.js";
 import type { InputRequest } from "./input-request.js";
 import type {
   MemoryRecallTrace,
@@ -495,6 +496,7 @@ export interface TaskBotChatThreadSummary {
 }
 
 export interface TaskBotChatThreadDetail extends TaskBotChatThreadSummary {
+  agySessionUsage?: AgySessionUsage & { sessionId: string; turnCount: number };
   provider?: SessionProvider;
   providerConfigId?: string;
   model?: string;

@@ -225,6 +225,7 @@ import {
   extractSessionStateFromReconciledEvents,
   isActiveConsoleSessionStatus,
   SESSION_METADATA_REFRESH_EVENT_TYPES,
+  shouldSuggestAgyNewSession,
 } from "@/lib/session-status-sync"
 import {
   extractClipboardFiles,
@@ -447,6 +448,7 @@ export function SessionsView({
   >({})
   const [turnFileCounts, setTurnFileCounts] = React.useState<Record<string, number>>({})
   const [fallbackContextUsage, setFallbackContextUsage] = React.useState<{
+    lastEventTokens?: number
     usedTokens: number
     contextWindow: number
   }>({ usedTokens: 0, contextWindow: 0 })
@@ -928,7 +930,7 @@ export function SessionsView({
     turnFileChanges: Record<string, TurnFileChangeSummary | SessionWorkbenchFileChange[]>
     turnFileCounts: Record<string, number>
     tokenTotal: number
-    fallbackContextUsage: { usedTokens: number; contextWindow: number }
+    fallbackContextUsage: { lastEventTokens?: number; usedTokens: number; contextWindow: number }
     scrollTop: number
   }
   const draftBySessionRef = React.useRef<Map<string, string>>(new Map())
@@ -948,7 +950,7 @@ export function SessionsView({
     turnFileChanges: Record<string, TurnFileChangeSummary | SessionWorkbenchFileChange[]>
     turnFileCounts: Record<string, number>
     tokenTotal: number
-    fallbackContextUsage: { usedTokens: number; contextWindow: number }
+    fallbackContextUsage: { lastEventTokens?: number; usedTokens: number; contextWindow: number }
     draft: string
   }>({
     detail: null,
@@ -1373,6 +1375,7 @@ export function SessionsView({
         if (tu) {
           if (typeof tu.totalTokens === "number") setTokenTotal(tu.totalTokens)
           setFallbackContextUsage({
+            lastEventTokens: tu.lastEventTokens,
             usedTokens: tu.lastEventTokens ?? tu.lastTokens ?? 0,
             contextWindow: tu.modelContextWindow ?? 0,
           })
@@ -1449,6 +1452,7 @@ export function SessionsView({
               setTokenTotal(resp.tokenUsage.totalTokens)
             }
             setFallbackContextUsage({
+              lastEventTokens: resp.tokenUsage.lastEventTokens,
               usedTokens: resp.tokenUsage.lastEventTokens ?? resp.tokenUsage.lastTokens ?? 0,
               contextWindow: resp.tokenUsage.modelContextWindow ?? 0,
             })
@@ -1570,6 +1574,7 @@ export function SessionsView({
         const tu = wbResp?.tokenUsage || evResp.tokenUsage
         setTokenTotal(tu?.totalTokens ?? 0)
         setFallbackContextUsage({
+          lastEventTokens: tu?.lastEventTokens,
           usedTokens: tu?.lastEventTokens ?? tu?.lastTokens ?? 0,
           contextWindow: tu?.modelContextWindow ?? 0,
         })
@@ -2351,7 +2356,9 @@ export function SessionsView({
   })
 
   const effectiveTokens = metrics.totalTokens || tokenTotal
-  const effectiveContextUsed = metrics.contextUsedTokens || fallbackContextUsage.usedTokens
+  const effectiveContextUsed = metrics.contextUsedTokens || (activeSession?.provider === "antigravity"
+    ? fallbackContextUsage.lastEventTokens ?? 0
+    : fallbackContextUsage.usedTokens)
   const effectiveContextWindow = metrics.contextWindow || fallbackContextUsage.contextWindow
 
   const isRunning = activeSession?.status === "running" || activeSession?.status === "starting"
@@ -3795,6 +3802,13 @@ export function SessionsView({
                 <div className="flex min-w-0 flex-col gap-0.5">
                 <div className="flex items-center gap-2">
                   <h2 className="truncate text-[15px] font-semibold leading-[1.25] tracking-[-0.01em]">{sessionTitle(activeSession)}</h2>
+                  {shouldSuggestAgyNewSession(activeSession.provider, effectiveContextUsed) && (
+                    <Badge variant="warning" className="shrink-0" role="status"
+                      title="上下文已达 200K，建议新建会话以减少重复上传。当前会话仍可继续。">
+                      <span className="hidden md:inline">建议新建会话</span>
+                      <span className="md:hidden">200K+</span>
+                    </Badge>
+                  )}
                   {isRunning && (
                     <Badge variant="info">
                       <Spinner data-icon="inline-start" />

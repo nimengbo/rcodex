@@ -67,6 +67,12 @@ void main() {
             .toIso8601String();
         final response = switch (path) {
           '/sessions/session-1/events' => {
+            'tokenUsage': {
+              'totalTokens': 520000,
+              'lastTokens': 350000,
+              'lastEventTokens': 199999,
+              'modelContextWindow': 512000,
+            },
             'events': [
               for (final message in [
                 {
@@ -117,6 +123,7 @@ void main() {
             'session': {
               'id': 'session-1',
               'title': '会话',
+              'provider': 'antigravity',
               'activeTurnId': 'turn-1',
               'status': 'running',
             },
@@ -189,6 +196,24 @@ void main() {
     // 时间线为空的旧会话从事件还原已有消息与制品，首屏复用事件页。
     expect(find.byType(DesktopMessageKit), findsNWidgets(2));
     expect(find.text('进度.txt'), findsOneWidget);
+    expect(find.text('200K+'), findsNothing);
+    void emitContext(int used) => sockets['/ws']!.add(
+      jsonEncode({
+        'sessionId': 'session-1',
+        'type': 'session-output',
+        'timestamp': DateTime.now().toIso8601String(),
+        'payload': {
+          'eventType': 'thread/contextUsage/updated',
+          'jsonPayload': {
+            'contextUsage': {'usedTokens': used, 'modelContextWindow': 512000},
+          },
+        },
+      }),
+    );
+    emitContext(200000);
+    await waitFor(() => find.text('200K+').evaluate().isNotEmpty);
+    emitContext(12000);
+    await waitFor(() => find.text('200K+').evaluate().isEmpty);
     expect(
       paths.where((path) => path == '/sessions/session-1/events'),
       hasLength(1),

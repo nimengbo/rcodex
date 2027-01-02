@@ -1,3 +1,6 @@
+import { advanceAgySessionUsage, AGY_IMAGE_GUIDANCE, agyRotationDetail, AgyTurnMeter, collectAgyTurnUsage } from "./agy-session-usage.js";
+import { AntigravityTranscriptTailer } from "./antigravity-transcript-tailer.js";
+import { resolveMemberSessionMaxTurns } from "./botgroup/botgroup-session-turn-limit.js";
 import { registerSessionArtifacts, type ResolveArtifactHome } from "./taskbot-session-artifacts.js";
 import type { WidgetBotSnapshot } from "./widget-summary.js";
 import type { CallbackInput, CallbackReceipt } from "./botgroup/botgroup-task-callback.js";
@@ -102,6 +105,7 @@ import {
 import { collectSessionOfficeDeliverablesDetailed } from "./office/office-taskbot-collect.js";
 import {
   extractBotTurnUsage,
+  isTokenUsageTimelineEntry,
   resolveBotEffectiveReasoningEffort,
 } from "./session/bot-turn-usage.js";
 import { TaskBotChatTurnEvents } from "./taskbot-chat-turn-events.js";
@@ -556,6 +560,7 @@ interface ActiveTaskBotChatTurn {
 }
 
 interface ChatSessionBinding {
+  agyMeter?: AgyTurnMeter;
   process: TaskBotChatProcess;
   steering?: TaskBotChatTurnEvents;
   botId: string;
@@ -616,6 +621,7 @@ export interface TaskBotDispatchReceipt {
 }
 
 export class TaskBotService {
+  private readonly agyTailer = new AntigravityTranscriptTailer();
   private readonly resolveAntigravityHomeDir?: ResolveArtifactHome;
   readonly store: TaskBotStore;
   readonly webhooks: TaskBotWebhookDispatcher;
@@ -4646,6 +4652,10 @@ export class TaskBotService {
     activeTurn: ActiveTaskBotChatTurn,
   ): Promise<void> {
     const chatStartedAtMs = this.now().getTime();
+    const governAgy = turn.provider === "antigravity"
+      && !process.env.RCODEX_AGY_TASKBOT_ROTATION_DISABLED_BOT_IDS?.split(",").some(id => id.trim() === bot.id);
+    const previousUsage = governAgy && thread.agySessionUsage?.sessionId === thread.sessionId
+      ? thread.agySessionUsage : undefined;
     const capturedContextEpoch = thread.contextEpoch ?? 0;
     const isTurnCancelled = () =>
       activeTurn.abortController.signal.aborted
@@ -4679,7 +4689,10 @@ export class TaskBotService {
         prior, this.now().getTime(),
         prior ? this.sessions.getSessionById(sessionId)?.lastCompletedTurnId : undefined,
       );
-      const current = { botId: bot.id, threadId: thread.id, sessionId, scope, process: activeTurn.process! };
+      const current: ChatSessionBinding = {
+        botId: bot.id, threadId: thread.id, sessionId, scope, process: activeTurn.process!,
+        ...(governAgy ? { agyMeter: new AgyTurnMeter() } : {}),
+      };
       activeTurn.sessionId = sessionId;
       this.activeChatBySessionId.set(sessionId, current);
       this.capturedChatTokenUsageBySessionId.set(sessionId, []);
@@ -4704,8 +4717,12 @@ export class TaskBotService {
         }
         const prevModel = this.resolveSessionModel(prevSession);
         const targetModel = turn.model?.trim() || undefined;
+        // 私聊没有群任务根序号，不把不同用户请求视作同任务续跑。
+        const rotation = previousUsage && prevSession?.provider === "antigravity" && !forceFreshSession
+          ? agyRotationDetail(previousUsage, undefined, resolveMemberSessionMaxTurns({ provider: turn.provider }))
+          : undefined;
         const canContinue = Boolean(
-          !forceFreshSession
+          !rotation && !forceFreshSession
           && prevSession
           && this.sessions.continueSession
           && prevSession.provider === turn.provider
@@ -4891,6 +4908,8 @@ export class TaskBotService {
               ...(memoryContextBlock ? { memoryContextBlock } : {}),
               ...(this.memoryBridge ? { compactMemory: true } : {}),
             }),
+            turn.provider === "antigravity" ? AGY_IMAGE_GUIDANCE : "",
+            rotation ? "[会话交接] " + rotation + "。参考下方近期对话继续未完成事项，先核对进度，避免重复已完成的操作。" : "",
             scheduleDirective,
             groupDispatchDirective,
             callbackGuard,
@@ -5107,6 +5126,28 @@ export class TaskBotService {
                 || (terminal.status === "failed" ? resolveSessionFailureReason(terminal, turnEvents) : undefined)
                 || (terminal.status === "completed" ? "已完成处理。" : "本轮执行失败，请重试。");
 
+          let agySessionUsage: TaskBotChatThreadDetail["agySessionUsage"];
+          if (binding.agyMeter) {
+            const previous = scope.reusedSession && session.id === thread.sessionId ? previousUsage : undefined;
+            const firstUsage = capturedUsageEvents.find(isTokenUsageTimelineEntry) ?? turnEvents.find(isTokenUsageTimelineEntry);
+            const firstRequest = firstUsage && extractBotTurnUsage({
+              sessionId: session.id, reusedSession: scope.reusedSession, priorEvents: scope.priorUsage,
+              turnEvents: [firstUsage], turnDurationMs: 0,
+            });
+            const measured = await collectAgyTurnUsage({
+              firstRequestInputTokens: firstRequest?.inputTokens || undefined,
+              meter: binding.agyMeter, events: turnEvents, task: turn.content, reply: rawReplyText,
+              inputImages: turn.attachments.filter(a => a.kind === "image").length,
+              tailer: this.agyTailer, home: this.resolveAntigravityHomeDir?.(terminal.antigravityAccountId),
+              providerSessionId: terminal.providerSessionId, startedAt: chatStartedAtMs, finishedAt: this.now().getTime(),
+            });
+            if (isTurnCancelled()) return;
+            agySessionUsage = {
+              sessionId: session.id, turnCount: (previous?.turnCount ?? 0) + 1,
+              ...advanceAgySessionUsage(previous, measured),
+            };
+          }
+
           // 执行小助手回复中声明的定时任务或主动巡检更新指令（全 Provider 通用，自动剥离控制块）。
           const applied = terminal.status === "completed"
             ? await applyBotScheduleActions(
@@ -5224,6 +5265,7 @@ export class TaskBotService {
             wroteAssistantReply = true;
             return {
               ...current,
+              agySessionUsage,
               status: terminal.status === "failed" ? "error" : "idle",
               pendingApproval: undefined,
               pendingInput: undefined,
@@ -5454,6 +5496,7 @@ export class TaskBotService {
     if (chatBinding) {
       if (message.type === "session-output") {
         if (chatBinding.scope.accepts(message)) {
+          chatBinding.agyMeter?.observeOutput(message.payload);
           chatBinding.process.capture(message, chatBinding.scope.awaitingBinding);
         } else if (chatBinding.steering?.accepts(message)) {
           chatBinding.process.capture(message, "steer");

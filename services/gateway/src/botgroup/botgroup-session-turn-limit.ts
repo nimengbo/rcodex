@@ -66,7 +66,9 @@ export function resolveMemberSessionMaxTurns(
   const model = input.model?.trim().toLowerCase() ?? "";
 
   let threshold: number;
-  if (provider === "antigravity" || /antigravity|gemini/.test(model)) {
+  if (provider === "antigravity") {
+    threshold = 16;
+  } else if (/antigravity|gemini/.test(model)) {
     threshold = 40;
   } else if (provider === "deepseek-harness" || /deepseek/.test(model)) {
     threshold = 40;
@@ -336,37 +338,9 @@ export function formatBotGroupUserFacingFailure(
   return collapsed;
 }
 
-export interface AgyImageUsage { images: number; turns: number }
-
-export function shouldRotateAgy(provider: string, usage?: AgyImageUsage, env = process.env) {
-  const n = Number(env.RCODEX_AGY_IMAGE_SESSION_MAX_TURNS);
-  const limit = Number.isSafeInteger(n) && n > 0 ? Math.min(n, 1000) : 3;
-  return provider === "antigravity" && !!usage && (usage.images >= 4 || usage.turns >= limit);
-}
-
-// 只扫描本轮结构化事件与当前任务，不序列化 base64 或重复统计历史胶囊。
-export function countAgyImages(events: SessionTimelineEntry[], task: string, reply: string) {
-  const reads = new Set<string>();
-  const generated = new Set<string>();
-  let attachments = 0;
-  for (const { message } of events) {
-    if (message.type === "session-generated-image") generated.add(message.payload.relativePath);
-    if (message.type === "session-user-input")
-      attachments += message.payload.attachments?.filter(a => a.kind === "image").length ?? 0;
-    if (message.type === "session-timeline") {
-      for (const item of message.payload.items) {
-        if (item.kind !== "tool-call" || item.status !== "completed") continue;
-        if (/^(view_image|read_image|open_image)$/i.test(item.name) ||
-            (item.detail.type === "read" && /\.(png|webp|jpe?g|gif)$/i.test(item.detail.path ?? ""))) reads.add(item.callId);
-      }
-    }
-  }
-  const attached = task.match(/（image\/[^，\n]+，/g)?.length ?? 0;
-  for (const text of [task, reply]) {
-    for (const match of text.matchAll(/\.rcodex\/generated-images\/[^\s"'`<>)]*/g)) {
-      generated.add(match[0]);
-      if (generated.size >= 4) return 4;
-    }
-  }
-  return Math.min(4, Math.max(attachments, attached) + generated.size + reads.size);
-}
+export {
+  collectAgyTurnImageUsage,
+  countAgyImages,
+  shouldRotateAgy,
+  type AgyImageUsage,
+} from "../agy-session-usage.js";

@@ -6,12 +6,12 @@ import type {
 } from "./memory-governance-types.js";
 
 const MAX_LEDGER_SESSIONS = 500;
-const MAX_LEDGER_ENTRIES_PER_SESSION = 64;
+const MAX_LEDGER_ENTRIES_PER_SESSION = 32;
 const MAX_CONFIRMED_REQUESTS = 2_000;
-const DEFAULT_DEDUPE_REFRESH_TURNS = 6;
-const DEFAULT_DEDUPE_WINDOW_MS = 20 * 60_000;
-const DEFAULT_MANDATORY_ANCHOR_TURNS = 2;
-const DEFAULT_MANDATORY_ANCHOR_WINDOW_MS = 10 * 60_000;
+export const DEFAULT_DEDUPE_REFRESH_TURNS = 12;
+const DEFAULT_DEDUPE_WINDOW_MS = 120 * 60_000;
+export const DEFAULT_MANDATORY_ANCHOR_TURNS = 6;
+const DEFAULT_MANDATORY_ANCHOR_WINDOW_MS = 60 * 60_000;
 
 /** 四维隔离键：`${scopeKey}\u0000${sessionId}\u0000${contextEpoch}` */
 export type InjectionLedgerKey = `${string}\u0000${string}\u0000${number}`;
@@ -25,13 +25,13 @@ export interface InjectionLedgerRecord {
   mandatory: boolean;
   lastTurnSeq: number;
   lastInjectedAtMs: number;
-  /** 最近一次完整注入（full_abstract）时的轮次与时间，用于强制规则单行锚点超时恢复。 */
+  /** 最近一次完整注入（full_abstract）时的轮次与时间，用于判断强制规则是否可降级为锚点。 */
   lastFullTurnSeq?: number;
   lastFullInjectedAtMs?: number;
   lastFullContentDigest?: string;
 }
 
-export type InjectionEvaluationDecision = "inject" | "skip_duplicate" | "downgrade_anchor";
+export type InjectionEvaluationDecision = "inject" | "skip_duplicate" | "downgrade_anchor" | "uri_anchor";
 
 export interface EvaluateInjectionDecisionInput {
   scopeKey: string;
@@ -99,7 +99,7 @@ export function computeEntryContentDigest(
  * 同会话增量注入账本（P1-A）：
  * - 按 (scopeKey, sessionId, contextEpoch) 四维严格隔离，绝不跨项目/跨群/跨代次共享去重状态；
  * - 组装阶段只读查询，仅在下游确认接收且非影子回放后幂等写入；
- * - 强制有界 LRU（最多 500 会话槽 × 每会话 64 条），淘汰后自动回退为安全重发。
+ * - 强制有界 LRU（最多 500 会话槽 × 每会话 32 条），淘汰后自动回退为安全重发。
  */
 export class MemoryInjectionLedgerStore {
   private readonly sessions = new Map<InjectionLedgerKey, Map<string, InjectionLedgerRecord>>();
@@ -183,7 +183,7 @@ export class MemoryInjectionLedgerStore {
     const version = input.version ?? 0;
     const currentDigest = computeEntryContentDigest(version, input.representation, input.sentAbstract);
 
-    // 强制规则保守防漏：仅在最近 mandatoryAnchorTurns 轮内且 10min 内刚完整注入过同版本时降级为单行锚点
+    // 同代次已确认过全文的强规则每轮保留锚点。版本、摘要或代次变化必须恢复全文。
     if (input.category === "mandatory_rule" && input.mandatory) {
       if (prev.lastFullTurnSeq === undefined || prev.lastFullInjectedAtMs === undefined) {
         // 上次仅注入 pointer_only（例如未确定规则），本轮跃迁为必须完整正文 -> 必须全量恢复
@@ -196,14 +196,17 @@ export class MemoryInjectionLedgerStore {
       const deltaTurn = input.turnSeq - prev.lastFullTurnSeq;
       const elapsedMs = nowMs - prev.lastFullInjectedAtMs;
       if (
-        deltaTurn >= 0
+        anchorTurns > 0
+        && deltaTurn >= 0
         && deltaTurn <= anchorTurns
         && elapsedMs >= 0
         && elapsedMs <= DEFAULT_MANDATORY_ANCHOR_WINDOW_MS
       ) {
         return "downgrade_anchor";
       }
-      return "inject";
+      // 默认窗口到期只保留 URI。非默认的自定义周期（含 0）仍遵守原有全文刷新策略。
+      return anchorTurns === DEFAULT_MANDATORY_ANCHOR_TURNS && deltaTurn >= 0 && elapsedMs >= 0
+        ? "uri_anchor" : "inject";
     }
 
     // 非强制规则且上次也是同内容 pointer_only（如不明确规则继续保持单行指针或常规条目比较摘要）
