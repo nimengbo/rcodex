@@ -9,6 +9,7 @@ import {
   AssistantSessionPolicyService,
 } from "./assistant-session-policy.js";
 import { AssistantSessionRuntime } from "./assistant-session-runtime.js";
+import { BotGroupActionToolPolicy } from "./botgroup/botgroup-action-tool-policy.js";
 import { ClaudeCodeRuntimeClient, ClaudeSteerUnavailableError, type ClaudeRuntimeEvent } from "./claude-code-runtime-client.js";
 import { CodexImportSyncCursorStore } from "./codex-import-sync-cursor.js";
 import type {
@@ -8676,6 +8677,69 @@ test("兼容 Provider 原生搜索被拒后同线程续聊自动换用免费工�
   const resumed = f.threadCalls[1].config as any;
   assert.equal(resumed.web_search, "disabled");
   assert.deepEqual(resumed.mcp_servers.rcodex_web.enabled_tools, ["web_search", "web_fetch"]);
+});
+
+test("Codex full 群会话新建和续聊仅免除两个内置群动作的工具弹窗", async t => {
+  const root = await fs.mkdtemp(path.join(process.cwd(), ".botgroup-mcp-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const { manager, sessionStore, threadCalls, threadMethods, turnCalls } = createAssistantManager(root);
+  const policy = new BotGroupActionToolPolicy({ internalUrl: "http://127.0.0.1/internal/botgroup-action-tools" });
+  const context = {
+    groupId: "group", botId: "lead", members: [], nameByBotId: new Map<string, string>(),
+    allowDelegate: true, allowAskUser: true,
+  };
+  // 只有交付物写权限的群成员即便使用 full，也仍受 workspace-write 限制。
+  const sandbox = { sandboxEnforceWorkspaceWrite: true, sandboxWritableRoots: [root] };
+  const start = (permissionMode: "full" | "ask" | "auto") => manager.startSession({
+    workspacePath: root, prompt: "协作", runtimeConfig: { permissionMode }, ...sandbox,
+  });
+  const actionServer = () => {
+    const config = threadCalls.at(-1)?.config as {
+      mcp_servers?: Record<string, Record<string, unknown>>;
+    } | undefined;
+    return config?.mcp_servers?.rcodex_botgroup;
+  };
+  const checkFull = () => {
+    assert.equal(threadCalls.at(-1)?.approvalPolicy, "never");
+    assert.equal(turnCalls.at(-1)?.approvalPolicy, "never");
+    assert.equal(threadCalls.at(-1)?.sandbox, "workspace-write");
+    assert.deepEqual(turnCalls.at(-1)?.sandboxPolicy, {
+      type: "workspaceWrite", writableRoots: [root], networkAccess: false,
+      excludeTmpdirEnvVar: false, excludeSlashTmp: false,
+    });
+    const server = actionServer();
+    assert.ok(server);
+    assert.equal(server.default_tools_approval_mode, undefined);
+    assert.deepEqual(server.tools, {
+      botgroup_delegate: { approval_mode: "approve" },
+      botgroup_ask_user: { approval_mode: "approve" },
+    });
+  };
+  const { sessionId } = await policy.run(context, undefined, async () => {
+    const session = await start("full");
+    checkFull();
+    return { sessionId: session.id };
+  });
+  sessionStore.updateSession(sessionId, s => ({ ...s, status: "completed", activeTurnId: undefined }));
+  await policy.run(context, sessionId, async () => {
+    await manager.continueSession({ sessionId, prompt: "继续", ...sandbox });
+    assert.equal(threadMethods.at(-1), "thread/resume");
+    checkFull();
+    return { sessionId };
+  });
+  await start("full");
+  assert.equal(actionServer(), undefined);
+  for (const mode of ["ask", "auto"] as const) {
+    await policy.run(context, undefined, async () => {
+      const session = await start(mode);
+      assert.equal(threadCalls.at(-1)?.approvalPolicy, "on-request");
+      const server = actionServer();
+      assert.ok(server);
+      assert.equal(server.tools, undefined);
+      assert.equal(server.default_tools_approval_mode, undefined);
+      return { sessionId: session.id };
+    });
+  }
 });
 
 test("MCP 工具请求逐次进入审批列表，原生撤回和拒绝不结束整轮", async t => {

@@ -1,6 +1,9 @@
 import { webCapabilities } from "../../provider-web-search-probe.js";
 import { webThreadConfig } from "../../web-tools/web-tool-policy.js";
-import { actionMcpServers } from "../../botgroup/botgroup-action-tool-policy.js";
+import {
+  actionMcpServers,
+  RCODEX_BOTGROUP_MCP_SERVER_NAME,
+} from "../../botgroup/botgroup-action-tool-policy.js";
 import { randomUUID } from "node:crypto";
 import {
   CodexAppServerTransientError,
@@ -196,10 +199,20 @@ export class CodexSessionOps {
     const pluginConfig = capabilityInjector
       ? capabilityInjector.mergeCodexThreadConfig(browserMergedThreadConfig)
       : browserMergedThreadConfig;
-    const actions = actionMcpServers(input.sessionId);
-    const mergedThreadConfig = routeWeb(Object.keys(actions).length ? {
+    const actionServer = actionMcpServers(input.sessionId)[RCODEX_BOTGROUP_MCP_SERVER_NAME];
+    const mergedThreadConfig = routeWeb(actionServer ? {
       ...pluginConfig,
-      mcp_servers: { ...(pluginConfig.mcp_servers as Record<string, unknown>), ...actions },
+      mcp_servers: {
+        ...(pluginConfig.mcp_servers as Record<string, unknown>),
+        // full 下 never 无法弹窗。仅对本轮绑定的内置工具免弹，动作仍由 Gateway 鉴权和仲裁。
+        [RCODEX_BOTGROUP_MCP_SERVER_NAME]: permissionMode === "full" ? {
+          ...actionServer,
+          tools: {
+            botgroup_delegate: { approval_mode: "approve" },
+            botgroup_ask_user: { approval_mode: "approve" },
+          },
+        } : actionServer,
+      },
     } : pluginConfig);
     return {
       workspacePath,
